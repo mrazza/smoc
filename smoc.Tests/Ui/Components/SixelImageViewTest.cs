@@ -269,4 +269,92 @@ public class SixelImageViewTest {
 
     Assert.NotNull(sut.Image);
   }
+
+  /// <summary>
+  /// Verifies that replacing an image via SetImage disposes the previous image.
+  /// </summary>
+  [Fact]
+  public void SetImage_WhenReplacingExistingImage_DisposesOldImage() {
+    var firstImage = CreateTestImage();
+    using var secondImage = CreateTestImage();
+    using var sut = new SixelImageView();
+
+    sut.SetImage(firstImage);
+    sut.SetImage(secondImage);
+
+    Assert.Throws<ObjectDisposedException>(() => firstImage.Clone());
+  }
+
+  /// <summary>
+  /// Verifies that passing the same image instance to SetImage does not dispose it.
+  /// </summary>
+  [Fact]
+  public void SetImage_WithSameImageInstance_DoesNotDisposeImage() {
+    using var image = CreateTestImage();
+    using var sut = new SixelImageView();
+
+    sut.SetImage(image);
+    sut.SetImage(image);
+
+    Assert.Equal(20, image.Width);
+    using var cloned = image.Clone();
+    Assert.Equal(20, cloned.Width);
+  }
+
+  /// <summary>
+  /// Verifies that ClearImage disposes the current image.
+  /// </summary>
+  [Fact]
+  public void ClearImage_DisposesCurrentImage() {
+    var image = CreateTestImage();
+    using var sut = new SixelImageView();
+
+    sut.SetImage(image);
+    sut.ClearImage();
+
+    Assert.Throws<ObjectDisposedException>(() => image.Clone());
+  }
+
+  /// <summary>
+  /// Verifies that Dispose disposes the current image.
+  /// </summary>
+  [Fact]
+  public void Dispose_DisposesCurrentImage() {
+    var image = CreateTestImage();
+    var sut = new SixelImageView();
+    sut.SetImage(image);
+
+    sut.Dispose();
+
+    Assert.Throws<ObjectDisposedException>(() => image.Clone());
+  }
+
+  /// <summary>
+  /// Verifies that rapid repeated SetImage calls do not race with background Sixel generation.
+  /// </summary>
+  [Fact]
+  public async Task SetImage_RapidRepeatedCalls_DoesNotRaceAndDisposesReplacedImages() {
+    using var context = NewContext();
+    var mockDriver = CreateMockDriver(sixelSupported: true);
+    var sut = new SixelImageView {
+      Driver = mockDriver.Object,
+      Frame = new Rectangle(0, 0, 10, 5)
+    };
+    context.Add(sut);
+
+    var images = Enumerable.Range(0, 20).Select(_ => CreateTestImage(64, 64)).ToList();
+    foreach (var img in images) {
+      sut.SetImage(img);
+    }
+
+    await WaitForAsync(() => sut.Image != null, TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+
+    Assert.NotNull(sut.Image);
+    for (int i = 0; i < images.Count - 1; i++) {
+      Assert.Throws<ObjectDisposedException>(() => images[i].Clone());
+    }
+
+    sut.Dispose();
+    Assert.Throws<ObjectDisposedException>(() => images[^1].Clone());
+  }
 }

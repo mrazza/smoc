@@ -76,6 +76,7 @@ public sealed class StatusBar : View {
     _playbackQueueService.PlaybackStateChanged += OnPlaybackStateChanged;
   }
 
+  /// <inheritdoc />
   protected override void Dispose(bool disposing) {
     _playbackQueueService.SongChanged -= OnSongChanged;
     _playbackQueueService.PositionChanged -= OnPositionChanged;
@@ -108,8 +109,8 @@ public sealed class StatusBar : View {
     string songDuration = _playbackQueueService.Duration.ToString("mm\\:ss");
     string songPosition = _playbackQueueService.CurrentTime.ToString("mm\\:ss");
     // HACK: RESOLVES RENDERING ISSUE ASSOCIATED WITH PADDING AND BACKGROUND
-    //_stateLabel.Text = $"{playbackStatePrefix} {artistName} - {songName} [{songPosition}/{songDuration}]";
-    _stateLabel.Text = $" {playbackStatePrefix} {artistName} - {songName} [{songPosition}/{songDuration}]";
+    // _stateLabel.Text = $"{playbackStatePrefix} {artistName} - {songName} [{songPosition}/{songDuration}]";
+    SetLabelText(_stateLabel, $" {playbackStatePrefix} {artistName} - {songName} [{songPosition}/{songDuration}]");
     // END HACK
   }
 
@@ -122,7 +123,7 @@ public sealed class StatusBar : View {
   /// </summary>
   /// <param name="mode">The mode name to display.</param>
   public void SetMode(string mode) {
-    _modeLabel.Text = mode;
+    SetLabelText(_modeLabel, mode);
   }
 
   /// <summary>
@@ -130,6 +131,12 @@ public sealed class StatusBar : View {
   /// </summary>
   /// <param name="state">The state text.</param>
   public void SetState(string state) {
-    _stateLabel.Text = state;
+    SetLabelText(_stateLabel, state);
+  }
+
+  private static void SetLabelText(Label label, string text) {
+    if (!string.Equals(label.Text, text, StringComparison.Ordinal)) {
+      label.Text = text;
+    }
   }
 }
