@@ -3,145 +3,42 @@ using Smoc.Services.Audio.SoundFlow;
 namespace Smoc.Tests.Services.Audio;
 
 /// <summary>
-/// Unit tests for <see cref="PositionChangedThrottle"/> and sample position conversion in
+/// Unit tests for position throttling and sample position conversion in
 /// <see cref="SoundFlowPlaybackService"/>.
 /// </summary>
 public class SoundFlowPlaybackServiceTest {
 
   /// <summary>
-  /// Deterministic <see cref="TimeProvider"/> for testing time-based throttling without sleeps.
+  /// Verifies that the initial or post-seek position update always emits immediately.
   /// </summary>
-  private sealed class FakeTimeProvider : TimeProvider {
-    private long _timestampTicks;
-
-    /// <summary>
-    /// Gets the frequency of timestamps in ticks per second.
-    /// </summary>
-    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-    /// <summary>
-    /// Returns the current simulated timestamp.
-    /// </summary>
-    public override long GetTimestamp() => _timestampTicks;
-
-    /// <summary>
-    /// Advances the simulated clock by <paramref name="delta"/>.
-    /// </summary>
-    /// <param name="delta">The duration to advance.</param>
-    public void Advance(TimeSpan delta) {
-      _timestampTicks += delta.Ticks;
-    }
+  [Fact]
+  public void ShouldEmitPosition_WhenUnset_ReturnsTrue() {
+    Assert.True(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.Zero, long.MinValue));
+    Assert.True(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromSeconds(12), long.MinValue));
   }
 
   /// <summary>
-  /// Verifies that the first position update always emits immediately.
+  /// Verifies that position deltas smaller than 250 ms forward or backward are suppressed.
   /// </summary>
   [Fact]
-  public void PositionThrottle_FirstUpdate_EmitsImmediately() {
-    var timeProvider = new FakeTimeProvider();
-    var throttle = new PositionChangedThrottle(timeProvider);
+  public void ShouldEmitPosition_WhenDeltaUnder250Ms_ReturnsFalse() {
+    long lastTicks = TimeSpan.FromSeconds(10).Ticks;
 
-    Assert.False(throttle.HasEmitted);
-    Assert.True(throttle.ShouldEmit(TimeSpan.Zero));
-    Assert.True(throttle.HasEmitted);
+    Assert.False(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromMilliseconds(10000), lastTicks));
+    Assert.False(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromMilliseconds(10249), lastTicks));
+    Assert.False(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromMilliseconds(9751), lastTicks));
   }
 
   /// <summary>
-  /// Verifies that rapid updates within the same whole second and under 250 ms are suppressed.
+  /// Verifies that position deltas of at least 250 ms forward or backward emit.
   /// </summary>
   [Fact]
-  public void PositionThrottle_RapidSameSecondSub250MsUpdates_AreSuppressed() {
-    var timeProvider = new FakeTimeProvider();
-    var throttle = new PositionChangedThrottle(timeProvider);
+  public void ShouldEmitPosition_WhenDeltaAtOrOver250Ms_ReturnsTrue() {
+    long lastTicks = TimeSpan.FromSeconds(10).Ticks;
 
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(50)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(50));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(100)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(100));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(200)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(99));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(999)));
-  }
-
-  /// <summary>
-  /// Verifies that an update within the same whole second emits once 250 ms has elapsed since the last emission.
-  /// </summary>
-  [Fact]
-  public void PositionThrottle_SameSecondAfter250Ms_EmitsAndRestartsInterval() {
-    var timeProvider = new FakeTimeProvider();
-    var throttle = new PositionChangedThrottle(timeProvider);
-
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(100)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(249));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(349)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(1));
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(350)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(100));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(450)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(150));
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(600)));
-  }
-
-  /// <summary>
-  /// Verifies that changing the truncated whole second emits immediately even under 250 ms.
-  /// </summary>
-  [Fact]
-  public void PositionThrottle_WholeSecondChangesUnder250Ms_EmitsImmediately() {
-    var timeProvider = new FakeTimeProvider();
-    var throttle = new PositionChangedThrottle(timeProvider);
-
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(950)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(20));
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(1000)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(20));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(1999)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(10));
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(2000)));
-  }
-
-  /// <summary>
-  /// Verifies that moving backward to a different whole second emits immediately.
-  /// </summary>
-  [Fact]
-  public void PositionThrottle_BackwardSecondChangeUnder250Ms_EmitsImmediately() {
-    var timeProvider = new FakeTimeProvider();
-    var throttle = new PositionChangedThrottle(timeProvider);
-
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromSeconds(5)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(10));
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(4950)));
-  }
-
-  /// <summary>
-  /// Verifies that calling <see cref="PositionChangedThrottle.Reset"/> allows the next update
-  /// (e.g. from <see cref="SoundFlowPlaybackService.Seek"/>) to emit immediately even in the same second under 250 ms.
-  /// </summary>
-  [Fact]
-  public void PositionThrottle_AfterReset_EmitsImmediatelyInSameSecondUnder250Ms() {
-    var timeProvider = new FakeTimeProvider();
-    var throttle = new PositionChangedThrottle(timeProvider);
-
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(10100)));
-
-    timeProvider.Advance(TimeSpan.FromMilliseconds(10));
-    Assert.False(throttle.ShouldEmit(TimeSpan.FromMilliseconds(10200)));
-
-    throttle.Reset();
-    Assert.False(throttle.HasEmitted);
-
-    Assert.True(throttle.ShouldEmit(TimeSpan.FromMilliseconds(10250)));
-    Assert.True(throttle.HasEmitted);
+    Assert.True(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromMilliseconds(10250), lastTicks));
+    Assert.True(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromMilliseconds(10500), lastTicks));
+    Assert.True(SoundFlowPlaybackService.ShouldEmitPosition(TimeSpan.FromMilliseconds(9750), lastTicks));
   }
 
   /// <summary>
