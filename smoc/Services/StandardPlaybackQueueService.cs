@@ -393,6 +393,7 @@ public sealed class StandardPlaybackQueueService : IPlaybackQueueService {
     } else {
       Logging.Debug($"Reached the end of the queue, stopping playback.");
       Stop();
+      _playbackService.Replace(null!);
     }
   }
 
