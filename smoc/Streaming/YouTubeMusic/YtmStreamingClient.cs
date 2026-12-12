@@ -250,10 +250,7 @@ public sealed class YtmStreamingClient : IStreamingClient {
 
     using var albumArt = await _albumArtCacheService.GetOrAddAsync(
       string.Concat(album.Id, "-", cover.Width, "x", cover.Height),
-      async ct => {
-        var albumResponse = await _httpClient.GetAsync(cover.Url, cancellationToken);
-        return await albumResponse.Content.ReadAsStreamAsync(cancellationToken);
-      },
+      async ct => await _httpClient.GetStreamAsync(cover.Url, ct),
       cancellationToken);
     return await Image.LoadAsync<Rgba32>(albumArt, cancellationToken);
   }

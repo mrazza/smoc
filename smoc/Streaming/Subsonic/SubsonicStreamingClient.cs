@@ -140,12 +140,7 @@ public sealed class SubsonicStreamingClient : IStreamingClient {
       string.Concat("subsonic-", songId),
       async ct => {
         var url = BuildUrl("stream.view", new Dictionary<string, string> { { "id", songId } });
-        using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        using var contentStream = await response.Content.ReadAsStreamAsync(ct) ?? throw new InvalidOperationException("Failed to get song stream");
-        var memoryStream = new MemoryStream();
-        await contentStream.CopyToAsync(memoryStream, ct);
-        memoryStream.Position = 0;
-        return memoryStream;
+        return await _httpClient.GetStreamAsync(url, ct);
       },
       cancellationToken);
     return new SongStream(songId, "mp3", stream);
@@ -200,8 +195,7 @@ public sealed class SubsonicStreamingClient : IStreamingClient {
       string.Concat("subsonic-", album.Id),
       async ct => {
         var cover = (coverSelector?.Invoke(album.Covers) ?? album.Covers.FirstOrDefault()) ?? throw new Exception("No album cover available");
-        var response = await _httpClient.GetAsync((string?)cover.Url, ct);
-        return await response.Content.ReadAsStreamAsync(ct);
+        return await _httpClient.GetStreamAsync(cover.Url, ct);
       },
       cancellationToken);
     return await Image.LoadAsync<Rgba32>(albumArt, cancellationToken);
