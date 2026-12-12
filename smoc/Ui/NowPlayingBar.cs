@@ -205,13 +205,13 @@ public sealed class NowPlayingBar : View {
   }
 
   private void OnVolumeChanged(object? sender, float e) {
-    SetLabelText(_volumeLabel, string.Format(Messages.VOLUME, (int)Math.Round(e * 100)));
+    _volumeLabel.Text = string.Format(Messages.VOLUME, (int)Math.Round(e * 100));
   }
 
   private void OnPositionChanged(object? sender, TimeSpan e) {
     TimeSpan duration = _playbackQueueService.Duration;
-    SetLabelText(_positionLabel, e.ToString("mm\\:ss"));
-    SetLabelText(_durationLabel, duration.ToString("mm\\:ss"));
+    _positionLabel.Text = e.ToString("mm\\:ss");
+    _durationLabel.Text = duration.ToString("mm\\:ss");
 
     float progress = duration > TimeSpan.Zero
         ? (float)Math.Round(e / duration, 2)
@@ -228,8 +228,8 @@ public sealed class NowPlayingBar : View {
       return;
     }
 
-    SetLabelText(_songLabel, song.Title);
-    SetLabelText(_artistLabel, song.Artist.Name);
+    _songLabel.Text = song.Title;
+    _artistLabel.Text = song.Artist.Name;
 
     // Only bother downloading the album art if it has changed.
     if (!song.Album.Covers.Any()) {
@@ -285,22 +285,16 @@ public sealed class NowPlayingBar : View {
     }
   }
 
-  private static void SetLabelText(Label label, string text) {
-    if (!string.Equals(label.Text, text, StringComparison.Ordinal)) {
-      label.Text = text;
-    }
-  }
-
   private void Reset() {
     CancelAlbumArtLoad();
     _currentAlbumId = null;
-    SetLabelText(_songLabel, Messages.NO_SONG);
-    SetLabelText(_artistLabel, Messages.NO_ARTIST);
-    SetLabelText(_positionLabel, "--:--");
-    SetLabelText(_durationLabel, "--:--");
+    _songLabel.Text = Messages.NO_SONG;
+    _artistLabel.Text = Messages.NO_ARTIST;
+    _positionLabel.Text = "--:--";
+    _durationLabel.Text = "--:--";
     _albumArtView.ClearImage();
     _albumArtView.BorderStyle = LineStyle.Dashed;
-    SetLabelText(_volumeLabel, string.Format(Messages.VOLUME, (int)Math.Round(_playbackQueueService.Volume * 100)));
+    _volumeLabel.Text = string.Format(Messages.VOLUME, (int)Math.Round(_playbackQueueService.Volume * 100));
     if (_progressBar.Fraction != 0.0f) {
       _progressBar.Fraction = 0.0f;
     }

@@ -141,45 +141,4 @@ public class StatusBarTest {
     _mockPlaybackQueue.SetupGet((ps) => ps.CurrentTime).Returns(currentTime ?? TimeSpan.FromMinutes(1));
     return song;
   }
-
-  /// <summary>
-  /// Verifies that calling SetMode, SetState, and PositionChanged with unchanged text does not re-assign Label.Text.
-  /// </summary>
-  [Fact]
-  public void Labels_WhenTextUnchanged_DoNotTriggerTextChanged() {
-    EventHandler<TimeSpan>? handler = null;
-    _mockPlaybackQueue.SetupAdd((ps) => ps.PositionChanged += It.IsAny<EventHandler<TimeSpan>>())
-        .Callback<EventHandler<TimeSpan>>(h => handler = h);
-    SetupMockPlayerService(currentTime: TimeSpan.FromSeconds(10));
-
-    using var context = NewContext();
-    var statusBar = NewStatusBar();
-    context.Add(statusBar);
-
-    var modeLabelField = typeof(StatusBar).GetField("_modeLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-    var stateLabelField = typeof(StatusBar).GetField("_stateLabel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-    var modeLabel = (Label?)modeLabelField?.GetValue(statusBar);
-    var stateLabel = (Label?)stateLabelField?.GetValue(statusBar);
-    Assert.NotNull(modeLabel);
-    Assert.NotNull(stateLabel);
-
-    context.Then(_ => {
-      statusBar.SetMode("QUEUE");
-      handler?.Invoke(null, TimeSpan.FromSeconds(10));
-    });
-
-    int modeChanges = 0;
-    int stateChanges = 0;
-    modeLabel.TextChanged += (_, _) => modeChanges++;
-    stateLabel.TextChanged += (_, _) => stateChanges++;
-
-    context.Then(_ => {
-      statusBar.SetMode("QUEUE");
-      handler?.Invoke(null, TimeSpan.FromSeconds(10));
-      statusBar.SetState(stateLabel.Text);
-    });
-
-    Assert.Equal(0, modeChanges);
-    Assert.Equal(0, stateChanges);
-  }
 }

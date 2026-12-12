@@ -150,8 +150,8 @@ public sealed class NowPlayingView : View {
 
   private void UpdatePosition(TimeSpan position) {
     TimeSpan duration = _playbackQueueService.Duration;
-    SetLabelText(_positionLabel, position.ToString("mm\\:ss"));
-    SetLabelText(_durationLabel, duration.ToString("mm\\:ss"));
+    _positionLabel.Text = position.ToString("mm\\:ss");
+    _durationLabel.Text = duration.ToString("mm\\:ss");
 
     float progress = duration > TimeSpan.Zero
         ? (float)Math.Round(position / duration, 2)
@@ -168,8 +168,8 @@ public sealed class NowPlayingView : View {
     }
 
     _currentSong = song;
-    SetLabelText(_songLabel, song.Title);
-    SetLabelText(_artistLabel, song.Artist.Name);
+    _songLabel.Text = song.Title;
+    _artistLabel.Text = song.Artist.Name;
 
     // Only bother downloading the album art if it has changed.
     if (!song.Album.Covers.Any()) {
@@ -233,12 +233,6 @@ public sealed class NowPlayingView : View {
     }
   }
 
-  private static void SetLabelText(Label label, string text) {
-    if (!string.Equals(label.Text, text, StringComparison.Ordinal)) {
-      label.Text = text;
-    }
-  }
-
   /// <inheritdoc />
   protected override void OnVisibleChanged() {
     base.OnVisibleChanged();
@@ -281,10 +275,10 @@ public sealed class NowPlayingView : View {
     _albumArtView.Visible = true;
     _histogramView.Visible = false;
     _playbackQueueService.IsSpectrumActive = false;
-    SetLabelText(_songLabel, Messages.NO_SONG);
-    SetLabelText(_artistLabel, Messages.NO_ARTIST);
-    SetLabelText(_positionLabel, "--:--");
-    SetLabelText(_durationLabel, "--:--");
+    _songLabel.Text = Messages.NO_SONG;
+    _artistLabel.Text = Messages.NO_ARTIST;
+    _positionLabel.Text = "--:--";
+    _durationLabel.Text = "--:--";
     _albumArtView.ClearImage();
     _albumArtView.BorderStyle = LineStyle.Dashed;
     if (_progressBar.Fraction != 0.0f) {
