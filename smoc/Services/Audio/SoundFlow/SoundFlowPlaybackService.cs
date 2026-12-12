@@ -13,82 +13,11 @@ using SoundFlowPlaybackState = SoundFlow.Enums.PlaybackState;
 namespace Smoc.Services.Audio.SoundFlow;
 
 /// <summary>
-/// Throttles playback position updates so notifications fire only when the truncated
-/// whole second changes, at least 250 ms has elapsed since the last emission, or after reset.
-/// </summary>
-internal sealed class PositionChangedThrottle {
-  /// <summary>
-  /// Default minimum elapsed time between same-second position emissions.
-  /// </summary>
-  internal static readonly TimeSpan DefaultMinInterval = TimeSpan.FromMilliseconds(250);
-
-  private readonly TimeProvider _timeProvider;
-  private readonly TimeSpan _minInterval;
-  private readonly object _lock = new();
-  private bool _hasEmitted;
-  private int _lastEmittedSecond;
-  private long _lastEmitTimestamp;
-
-  /// <summary>
-  /// Gets a value indicating whether an emission has occurred since initialization or the last reset.
-  /// </summary>
-  internal bool HasEmitted {
-    get {
-      lock (_lock) {
-        return _hasEmitted;
-      }
-    }
-  }
-
-  /// <summary>
-  /// Creates a new instance of <see cref="PositionChangedThrottle"/>.
-  /// </summary>
-  /// <param name="timeProvider">The time provider used to measure elapsed intervals, or <c>null</c> for <see cref="TimeProvider.System"/>.</param>
-  /// <param name="minInterval">The minimum interval between same-second emissions, or <c>null</c> for 250 ms.</param>
-  public PositionChangedThrottle(TimeProvider? timeProvider = null, TimeSpan? minInterval = null) {
-    _timeProvider = timeProvider ?? TimeProvider.System;
-    _minInterval = minInterval ?? DefaultMinInterval;
-  }
-
-  /// <summary>
-  /// Evaluates whether a position update for <paramref name="currentTime"/> should be emitted.
-  /// </summary>
-  /// <param name="currentTime">The current playback position.</param>
-  /// <returns><c>true</c> if the event should be emitted; otherwise <c>false</c>.</returns>
-  public bool ShouldEmit(TimeSpan currentTime) {
-    int currentSecond = (int)currentTime.TotalSeconds;
-    long now = _timeProvider.GetTimestamp();
-
-    lock (_lock) {
-      if (!_hasEmitted ||
-          currentSecond != _lastEmittedSecond ||
-          _timeProvider.GetElapsedTime(_lastEmitTimestamp) >= _minInterval) {
-        _hasEmitted = true;
-        _lastEmittedSecond = currentSecond;
-        _lastEmitTimestamp = now;
-        return true;
-      }
-      return false;
-    }
-  }
-
-  /// <summary>
-  /// Resets the throttle state so the next position update emits immediately.
-  /// </summary>
-  public void Reset() {
-    lock (_lock) {
-      _hasEmitted = false;
-      _lastEmittedSecond = 0;
-      _lastEmitTimestamp = 0;
-    }
-  }
-}
-
-/// <summary>
 /// Implementation of <see cref="IPlaybackService"/> using SoundFlow.
 /// </summary>
 public sealed class SoundFlowPlaybackService : IPlaybackService {
   private const int StreamChunkSizeSamples = 16384;
+  internal static readonly TimeSpan PositionUpdateInterval = TimeSpan.FromMilliseconds(250);
 
   private AudioPlaybackDevice _playbackDevice;
   private readonly Stream _songStream;
@@ -102,7 +31,7 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
   private readonly object _mixerLock = new();
   private bool _isAddedToMixer;
   private readonly Action<SoundFlowPlaybackService>? _onDispose;
-  private readonly PositionChangedThrottle _positionThrottle = new();
+  private long _lastEmittedPositionTicks = long.MinValue;
   private readonly EventHandler<PositionChangedEventArgs> _providerPositionChangedHandler;
   private readonly EventHandler<EventArgs> _playerPlaybackEndedHandler;
   private volatile bool _isDisposed;
@@ -255,6 +184,17 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
     return TimeSpan.FromSeconds((double)samplePosition / (channels * (double)sampleRate));
   }
 
+  /// <summary>
+  /// Determines whether a position update should be emitted given the previous emitted position in ticks.
+  /// </summary>
+  /// <param name="currentTime">The current playback position.</param>
+  /// <param name="lastEmittedPositionTicks">The previously emitted position in ticks, or <see cref="long.MinValue"/> if unset.</param>
+  /// <returns><c>true</c> if the event should be emitted; otherwise <c>false</c>.</returns>
+  internal static bool ShouldEmitPosition(TimeSpan currentTime, long lastEmittedPositionTicks) {
+    return lastEmittedPositionTicks == long.MinValue ||
+      Math.Abs(currentTime.Ticks - lastEmittedPositionTicks) >= PositionUpdateInterval.Ticks;
+  }
+
   private void OnProviderPositionChanged(object? sender, PositionChangedEventArgs args) {
     if (_isDisposed) {
       return;
@@ -262,7 +202,9 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
     var currentTime = _audioFormat.Channels > 0 && _audioFormat.SampleRate > 0
       ? SamplePositionToTimeSpan(args.NewPosition, _audioFormat.Channels, _audioFormat.SampleRate)
       : CurrentTime;
-    if (_positionThrottle.ShouldEmit(currentTime)) {
+    long lastTicks = Interlocked.Read(ref _lastEmittedPositionTicks);
+    if (ShouldEmitPosition(currentTime, lastTicks)) {
+      Interlocked.Exchange(ref _lastEmittedPositionTicks, currentTime.Ticks);
       PositionChanged?.Invoke(this, currentTime);
     }
   }
@@ -338,13 +280,11 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
 
   /// <inheritdoc/>
   public void Seek(TimeSpan position) {
-    _positionThrottle.Reset();
+    Interlocked.Exchange(ref _lastEmittedPositionTicks, long.MinValue);
     bool sought = _soundPlayer.Seek(position);
-    if (!_positionThrottle.HasEmitted) {
-      var targetPosition = sought ? CurrentTime : position;
-      if (_positionThrottle.ShouldEmit(targetPosition)) {
-        PositionChanged?.Invoke(this, targetPosition);
-      }
+    var targetPosition = sought ? CurrentTime : position;
+    if (Interlocked.CompareExchange(ref _lastEmittedPositionTicks, targetPosition.Ticks, long.MinValue) == long.MinValue) {
+      PositionChanged?.Invoke(this, targetPosition);
     }
   }
 
