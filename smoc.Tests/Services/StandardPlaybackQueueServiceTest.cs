@@ -955,6 +955,73 @@ public class StandardPlaybackQueueServiceTest {
     await sut.NextTrack();
     Assert.Equal(song1, sut.CurrentSong);
     Assert.Equal(PlaybackState.Stopped, sut.PlaybackState);
+    Assert.Equal(PlaybackState.Stopped, fakePlayerService1.PlaybackState);
+    Assert.True(fakePlayerService1.IsDisposed);
+  }
+
+  /// <summary>
+  /// Verifies that after reaching the end of the queue and disposing the idle playback service,
+  /// calling Play restarts playback cleanly with a new playback service.
+  /// </summary>
+  [Fact]
+  public async Task NextTrack_EndOfQueue_SubsequentPlayRestartsCleanly() {
+    using var sut = NewStandardPlaybackQueue();
+    var song1 = EntityTestFactory.GenerateSong(id: "1", postfix: "1");
+    var fakePlayerService1 = new FakePlaybackService(song1);
+    var fakePlayerService2 = new FakePlaybackService(song1);
+
+    _mockAudioService.SetupSequence(a => a.MakePlaybackService(song1, It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Returns(fakePlayerService1)
+      .Returns(fakePlayerService2);
+    _mockStreamingClient.Setup(c => c.GetSongStreamAsync(song1.Id, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => new SongStream(song1.Id, "m4a", new MemoryStream()));
+
+    sut.QueueNext([song1]);
+    await sut.Play();
+    Assert.Equal(PlaybackState.Playing, sut.PlaybackState);
+    Assert.False(fakePlayerService1.IsDisposed);
+
+    await sut.NextTrack();
+    Assert.True(fakePlayerService1.IsDisposed);
+    Assert.Equal(song1, sut.CurrentSong);
+    Assert.Equal(PlaybackState.Stopped, sut.PlaybackState);
+
+    await sut.Play();
+    Assert.Equal(song1, sut.CurrentSong);
+    Assert.Equal(PlaybackState.Playing, sut.PlaybackState);
+    Assert.Equal(PlaybackState.Playing, fakePlayerService2.PlaybackState);
+    Assert.False(fakePlayerService2.IsDisposed);
+    _mockAudioService.Verify(a => a.MakePlaybackService(song1, It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+  }
+
+  /// <summary>
+  /// Verifies that when the last song ends naturally, the idle playback service is disposed,
+  /// CurrentSong and Stopped state are preserved, and Play restarts cleanly.
+  /// </summary>
+  [Fact]
+  public async Task OnSongEnded_EndOfQueue_DisposesPlaybackServiceAndAllowsRestart() {
+    using var sut = NewStandardPlaybackQueue();
+    var song1 = EntityTestFactory.GenerateSong(id: "1", postfix: "1");
+    var fakePlayerService1 = new FakePlaybackService(song1);
+    var fakePlayerService2 = new FakePlaybackService(song1);
+
+    _mockAudioService.SetupSequence(a => a.MakePlaybackService(song1, It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+      .Returns(fakePlayerService1)
+      .Returns(fakePlayerService2);
+    _mockStreamingClient.Setup(c => c.GetSongStreamAsync(song1.Id, It.IsAny<CancellationToken>()))
+      .ReturnsAsync(() => new SongStream(song1.Id, "m4a", new MemoryStream()));
+
+    sut.QueueNext([song1]);
+    await sut.Play();
+
+    fakePlayerService1.EndSong();
+    Assert.True(fakePlayerService1.IsDisposed);
+    Assert.Equal(song1, sut.CurrentSong);
+    Assert.Equal(PlaybackState.Stopped, sut.PlaybackState);
+
+    await sut.Play();
+    Assert.Equal(PlaybackState.Playing, sut.PlaybackState);
+    Assert.Equal(PlaybackState.Playing, fakePlayerService2.PlaybackState);
   }
 
   [Fact]
