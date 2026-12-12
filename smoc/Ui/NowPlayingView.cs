@@ -154,7 +154,7 @@ public sealed class NowPlayingView : View {
     _durationLabel.Text = duration.ToString("mm\\:ss");
 
     float progress = duration > TimeSpan.Zero
-        ? (float)Math.Round(position / duration, 2)
+        ? Math.Clamp((float)Math.Round(position / duration, 2), 0f, 1f)
         : 0f;
     if (_progressBar.Fraction != progress) {
       _progressBar.Fraction = progress;
