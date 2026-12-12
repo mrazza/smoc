@@ -128,7 +128,7 @@ public sealed class SoundCloudStreamingClient : IStreamingClient {
     var stream = await _songCacheService.GetOrAddAsync(
       $"soundcloud-{songId}-{transcoding.Preset}",
       async ct => {
-        var streamResponse = await GetAsync<SoundCloudStreamResponse>(transcoding.Url, null, cancellationToken);
+        var streamResponse = await GetAsync<SoundCloudStreamResponse>(transcoding.Url, null, ct);
         return await _httpClient.GetStreamAsync(streamResponse.Url, ct);
       },
       cancellationToken);
@@ -189,10 +189,7 @@ public sealed class SoundCloudStreamingClient : IStreamingClient {
 
     using var albumArt = await _albumArtCacheService.GetOrAddAsync(
       string.Concat(album.Id, "-", cover.Width, "x", cover.Height),
-      async ct => {
-        var albumResponse = await _httpClient.GetAsync(cover.Url, cancellationToken);
-        return await albumResponse.Content.ReadAsStreamAsync(cancellationToken);
-      },
+      async ct => await _httpClient.GetStreamAsync(cover.Url, ct),
       cancellationToken);
     return await Image.LoadAsync<Rgba32>(albumArt, cancellationToken);
   }

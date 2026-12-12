@@ -13,6 +13,29 @@ using Smoc.Services.Caching;
 namespace smoc.Tests.Streaming.Subsonic;
 
 public class SubsonicStreamingClientServiceTest {
+  private sealed class TrackingMemoryStream(byte[] buffer) : MemoryStream(buffer) {
+    public bool IsDisposed { get; private set; }
+
+    protected override void Dispose(bool disposing) {
+      IsDisposed = true;
+      base.Dispose(disposing);
+    }
+
+    public override ValueTask DisposeAsync() {
+      IsDisposed = true;
+      return base.DisposeAsync();
+    }
+  }
+
+  private sealed class DelegatingCacheService(
+      Func<string, Func<CancellationToken, Task<Stream>>, CancellationToken, Task<Stream>> onGetOrAdd) : ICacheService {
+    public Task Evict(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task<Stream> GetOrAddAsync(string key, Func<CancellationToken, Task<Stream>> factory, CancellationToken cancellationToken = default) {
+      return onGetOrAdd(key, factory, cancellationToken);
+    }
+  }
+
   private static SubsonicStreamingClient CreateClientWithMockResponse(string jsonResponse, HttpStatusCode statusCode = HttpStatusCode.OK, bool useToken = true) {
     var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
     handlerMock
@@ -360,9 +383,51 @@ public class SubsonicStreamingClientServiceTest {
     var contentBytes = new byte[] { 1, 2, 3, 4, 5 };
     var client = CreateClientWithMockStreamResponse(contentBytes);
     var stream = await client.GetSongStreamAsync("s1", TestContext.Current.CancellationToken);
+    using var _ = stream.Stream;
     Assert.Equal("s1", stream.Id);
     Assert.Equal("mp3", stream.Codec);
     Assert.Equal(5, stream.Stream.Length);
+  }
+
+  /// <summary>
+  /// Verifies that GetSongStreamAsync streams directly without buffering into a MemoryStream and disposes the underlying stream when disposed.
+  /// </summary>
+  [Fact]
+  public async Task GetSongStreamAsync_DisposesStreamWhenSongStreamDisposed() {
+    var contentBytes = new byte[] { 1, 2, 3, 4, 5 };
+    var trackingStream = new TrackingMemoryStream(contentBytes);
+
+    var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+    handlerMock
+      .Protected()
+      .Setup<Task<HttpResponseMessage>>(
+        "SendAsync",
+        ItExpr.IsAny<HttpRequestMessage>(),
+        ItExpr.IsAny<CancellationToken>()
+      )
+      .ReturnsAsync(new HttpResponseMessage {
+        StatusCode = HttpStatusCode.OK,
+        Content = new StreamContent(trackingStream),
+      });
+
+    var httpClient = new HttpClient(handlerMock.Object);
+    var client = SubsonicStreamingClient.CreateForTesting("localhost", "user", "pass", true);
+    var httpClientField = typeof(SubsonicStreamingClient).GetField("_httpClient", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    httpClientField?.SetValue(client, httpClient);
+
+    var songStream = await client.GetSongStreamAsync("s1", TestContext.Current.CancellationToken);
+
+    Assert.Equal(0, trackingStream.Position);
+    Assert.False(trackingStream.IsDisposed);
+
+    var buffer = new byte[5];
+    var bytesRead = await songStream.Stream.ReadAsync(buffer, TestContext.Current.CancellationToken);
+    Assert.Equal(5, bytesRead);
+    Assert.Equal(contentBytes, buffer);
+
+    songStream.Stream.Dispose();
+
+    Assert.True(trackingStream.IsDisposed);
   }
 
   [Fact]
@@ -602,8 +667,8 @@ public class SubsonicStreamingClientServiceTest {
 
     var client = CreateClientWithMockStreamResponse(contentBytes);
     var album = new Album("al1", new Artist("a1", "Artist One"), "Album One", new[] { new AlbumCover("http://localhost/cover", 10, 10) });
-    var resultImage = await client.GetAlbumArtAsync(album, null, TestContext.Current.CancellationToken);
-    
+    using var resultImage = await client.GetAlbumArtAsync(album, null, TestContext.Current.CancellationToken);
+
     Assert.NotNull(resultImage);
     Assert.Equal(10, resultImage.Width);
     Assert.Equal(10, resultImage.Height);
@@ -621,11 +686,77 @@ public class SubsonicStreamingClientServiceTest {
       new AlbumCover("http://localhost/cover1", 10, 10),
       new AlbumCover("http://localhost/cover2", 20, 20)
     });
-    var resultImage = await client.GetAlbumArtAsync(album, covers => covers.ElementAt(1), TestContext.Current.CancellationToken);
-    
+    using var resultImage = await client.GetAlbumArtAsync(album, covers => covers.ElementAt(1), TestContext.Current.CancellationToken);
+
     Assert.NotNull(resultImage);
     Assert.Equal(10, resultImage.Width); // Stream is mocked so it just returns the 10x10 regardless of url
     Assert.Equal(10, resultImage.Height);
+  }
+
+  /// <summary>
+  /// Verifies that GetAlbumArtAsync disposes the underlying response content stream.
+  /// </summary>
+  [Fact]
+  public async Task GetAlbumArtAsync_DisposesContentStream() {
+    using var image = new Image<Rgba32>(10, 10);
+    using var pngStream = new MemoryStream();
+    await image.SaveAsPngAsync(pngStream, TestContext.Current.CancellationToken);
+    var trackingStream = new TrackingMemoryStream(pngStream.ToArray());
+
+    var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+    handlerMock
+      .Protected()
+      .Setup<Task<HttpResponseMessage>>(
+        "SendAsync",
+        ItExpr.IsAny<HttpRequestMessage>(),
+        ItExpr.IsAny<CancellationToken>()
+      )
+      .ReturnsAsync(new HttpResponseMessage {
+        StatusCode = HttpStatusCode.OK,
+        Content = new StreamContent(trackingStream),
+      });
+
+    var httpClient = new HttpClient(handlerMock.Object);
+    var client = SubsonicStreamingClient.CreateForTesting("localhost", "user", "pass", true);
+    var httpClientField = typeof(SubsonicStreamingClient).GetField("_httpClient", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    httpClientField?.SetValue(client, httpClient);
+
+    var album = new Album("al1", new Artist("a1", "Artist One"), "Album One", new[] { new AlbumCover("http://localhost/cover", 10, 10) });
+    using var resultImage = await client.GetAlbumArtAsync(album, null, TestContext.Current.CancellationToken);
+
+    Assert.Equal(10, resultImage.Width);
+    Assert.True(trackingStream.IsDisposed);
+  }
+
+  /// <summary>
+  /// Verifies that GetAlbumArtAsync passes the cache factory cancellation token to the HTTP request.
+  /// </summary>
+  [Fact]
+  public async Task GetAlbumArtAsync_PassesCacheFactoryCancellationToken() {
+    var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+    handlerMock
+      .Protected()
+      .Setup<Task<HttpResponseMessage>>(
+        "SendAsync",
+        ItExpr.IsAny<HttpRequestMessage>(),
+        ItExpr.IsAny<CancellationToken>()
+      )
+      .Returns<HttpRequestMessage, CancellationToken>((_, ct) => {
+        ct.ThrowIfCancellationRequested();
+        throw new InvalidOperationException("Expected cache factory cancellation token to be cancelled.");
+      });
+
+    using var innerCts = new CancellationTokenSource();
+    innerCts.Cancel();
+    var cacheService = new DelegatingCacheService((_, factory, _) => factory(innerCts.Token));
+
+    var httpClient = new HttpClient(handlerMock.Object);
+    var client = SubsonicStreamingClient.CreateForTesting("localhost", "user", "pass", true, albumArtCacheService: cacheService);
+    var httpClientField = typeof(SubsonicStreamingClient).GetField("_httpClient", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    httpClientField?.SetValue(client, httpClient);
+
+    var album = new Album("al1", new Artist("a1", "Artist One"), "Album One", new[] { new AlbumCover("http://localhost/cover", 10, 10) });
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetAlbumArtAsync(album, null, TestContext.Current.CancellationToken));
   }
 
   [Fact]
