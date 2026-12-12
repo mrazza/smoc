@@ -4,10 +4,9 @@ using SoundFlow.Abstracts.Devices;
 using SoundFlow.Backends.MiniAudio;
 using SoundFlow.Components;
 using SoundFlow.Interfaces;
-using SoundFlow.Providers;
 using SoundFlow.Structs;
-using Terminal.Gui.App;
 using SoundFlow.Visualization;
+using Terminal.Gui.App;
 using SoundFlowPlaybackState = SoundFlow.Enums.PlaybackState;
 
 namespace Smoc.Services.Audio.SoundFlow;
@@ -16,13 +15,11 @@ namespace Smoc.Services.Audio.SoundFlow;
 /// Implementation of <see cref="IPlaybackService"/> using SoundFlow.
 /// </summary>
 public sealed class SoundFlowPlaybackService : IPlaybackService {
-  private const int StreamChunkSizeSamples = 16384;
   internal static readonly TimeSpan PositionUpdateInterval = TimeSpan.FromMilliseconds(250);
 
   private AudioPlaybackDevice _playbackDevice;
-  private readonly Stream _songStream;
   private readonly AudioFormat _audioFormat;
-  private readonly ChunkedDataProvider _streamDataProvider;
+  private readonly ISoundDataProvider _streamDataProvider;
   private readonly SoundPlayer _soundPlayer;
   private readonly Song _song;
   private readonly SpectrumAnalyzer? _spectrumAnalyzer;
@@ -59,6 +56,10 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
   /// <inheritdoc/>
   public TimeSpan CurrentTime {
     get {
+      if (_streamDataProvider.Length <= 0 && _audioFormat.Channels > 0 && _audioFormat.SampleRate > 0) {
+        return SamplePositionToTimeSpan(_streamDataProvider.Position, _audioFormat.Channels, _audioFormat.SampleRate);
+      }
+
       var time = _soundPlayer.Time;
       if (float.IsNaN(time) || float.IsInfinity(time) || time < 0) {
         return TimeSpan.Zero;
@@ -132,7 +133,7 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
   /// <param name="audioEngine">The audio engine to use.</param>
   /// <param name="playbackDevice">The playback device to use.</param>
   /// <param name="song">The song to play.</param>
-  /// <param name="songStream">The stream of the song to play.</param>
+  /// <param name="dataProvider">The audio data provider supplying decoded samples for playback.</param>
   /// <param name="audioFormat">The format of the audio.</param>
   /// <param name="trackGain">The normalized track gain multiplier.</param>
   /// <param name="onDispose">Optional callback invoked upon disposal.</param>
@@ -140,18 +141,18 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
     MiniAudioEngine audioEngine,
     AudioPlaybackDevice playbackDevice,
     Song song,
-    Stream songStream,
+    ISoundDataProvider dataProvider,
     AudioFormat audioFormat,
     float trackGain = 1.0f,
     Action<SoundFlowPlaybackService>? onDispose = null) {
+    ArgumentNullException.ThrowIfNull(dataProvider);
+
     _playbackDevice = playbackDevice;
     _song = song;
-    _songStream = songStream;
     _audioFormat = audioFormat;
     _onDispose = onDispose;
 
-    _streamDataProvider = new ChunkedDataProvider(
-      audioEngine, audioFormat, songStream, chunkSize: StreamChunkSizeSamples);
+    _streamDataProvider = dataProvider;
     _soundPlayer = new SoundPlayer(audioEngine, audioFormat, _streamDataProvider);
     _soundPlayer.Volume = trackGain;
 
@@ -307,7 +308,6 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
       _soundPlayer.RemoveAnalyzer(_spectrumAnalyzer);
     }
     _soundPlayer.Dispose();
-    _streamDataProvider.Dispose();
-    _songStream.Dispose();
+    (_streamDataProvider as IDisposable)?.Dispose();
   }
 }

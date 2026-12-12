@@ -179,34 +179,45 @@ public sealed class SoundFlowAudioService : IAudioService {
       initialDevice = _playbackDevice;
     }
 
-    AudioFormat format;
-    using (var decoder = _audioEngine.CreateDecoder(stream, codec, AudioFormat.DvdHq)) {
-      format = new AudioFormat {
+    bool isEbml = BufferedDecoderDataProvider.IsEbmlStream(stream);
+    var decoder = _audioEngine.CreateDecoder(stream, codec, AudioFormat.DvdHq);
+    BufferedDecoderDataProvider? dataProvider = null;
+    SoundFlowPlaybackService service;
+    try {
+      cancellationToken.ThrowIfCancellationRequested();
+      var format = new AudioFormat {
         Format = decoder.SampleFormat,
         Channels = decoder.Channels,
         SampleRate = decoder.SampleRate,
         Layout = AudioFormat.GetLayoutFromChannels(decoder.Channels)
       };
-    }
-    if (stream.CanSeek) {
-      stream.Seek(0, SeekOrigin.Begin);
-    }
-    cancellationToken.ThrowIfCancellationRequested();
 
-    float trackGain = 1.0f;
-    if (SmocConfiguration.Defaults.EnableLoudnessNormalization && loudnessDb.HasValue) {
-      bool attenuateOnly = SmocConfiguration.Defaults.LoudnessNormalizationMode == LoudnessNormalizationMode.AttenuateOnly;
-      trackGain = AudioMath.CalculateNormalizationGain(loudnessDb.Value, attenuateOnly);
-    }
+      float trackGain = 1.0f;
+      if (SmocConfiguration.Defaults.EnableLoudnessNormalization && loudnessDb.HasValue) {
+        bool attenuateOnly = SmocConfiguration.Defaults.LoudnessNormalizationMode == LoudnessNormalizationMode.AttenuateOnly;
+        trackGain = AudioMath.CalculateNormalizationGain(loudnessDb.Value, attenuateOnly);
+      }
 
-    var service = new SoundFlowPlaybackService(
-      _audioEngine,
-      initialDevice,
-      song,
-      stream,
-      format,
-      trackGain,
-      UnregisterPlaybackService);
+      int sampleLength = BufferedDecoderDataProvider.ResolveSampleLength(
+        decoder.Length, format, song.Duration, isEbml);
+      dataProvider = new BufferedDecoderDataProvider(decoder, stream, format, sampleLength);
+
+      service = new SoundFlowPlaybackService(
+        _audioEngine,
+        initialDevice,
+        song,
+        dataProvider,
+        format,
+        trackGain,
+        UnregisterPlaybackService);
+    } catch {
+      if (dataProvider is not null) {
+        dataProvider.Dispose();
+      } else {
+        decoder.Dispose();
+      }
+      throw;
+    }
 
     try {
       cancellationToken.ThrowIfCancellationRequested();
