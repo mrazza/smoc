@@ -22,7 +22,7 @@ public partial class AppTestHelper : IDisposable {
   private readonly CancellationTokenSource _runCancellationTokenSource = new();
   private CancellationTokenSource? _timeoutCts;
   private readonly Task? _runTask;
-  private readonly SemaphoreSlim _booting;
+  private readonly SemaphoreSlim _booting = new(0, 1);
   private readonly object _cancellationLock = new();
   private volatile bool _finished;
 
@@ -64,39 +64,43 @@ public partial class AppTestHelper : IDisposable {
     _driverName = driverName;
     _logWriter = logWriter;
     _runApplication = false;
-    _booting = new SemaphoreSlim(0, 1);
-
-    // Don't force a size - let the driver determine it
-    CommonInit(0, 0, timeout);
-    _loggerScope = Logging.PushLogger(_testLogger!);
 
     try {
-      App?.Init(driverName);
-      Driver.Force16Colors = false;
-      _booting.Release();
+      // Don't force a size - let the driver determine it
+      CommonInit(0, 0, timeout);
+      _loggerScope = Logging.PushLogger(_testLogger!);
 
-      // After Init, Application.Screen should be set by the driver
-      if (App?.Screen == Rectangle.Empty) {
-        throw new InvalidOperationException("Driver bug: Application.Screen is empty after Init. The driver should set the screen size during Init.");
+      try {
+        App?.Init(driverName);
+        Driver.Force16Colors = false;
+        _booting.Release();
+
+        // After Init, Application.Screen should be set by the driver
+        if (App?.Screen == Rectangle.Empty) {
+          throw new InvalidOperationException("Driver bug: Application.Screen is empty after Init. The driver should set the screen size during Init.");
+        }
+      } catch (Exception ex) {
+        lock (_backgroundExceptionLock) // NEW: Thread-safe exception handling
+        {
+          _backgroundException = ex;
+        }
+
+        if (_logWriter != null) {
+          WriteOutLogs(_logWriter);
+        }
+
+        throw new Exception("Application initialization failed", ex);
       }
-    } catch (Exception ex) {
-      lock (_backgroundExceptionLock) // NEW: Thread-safe exception handling
+
+      lock (_backgroundExceptionLock) // NEW: Thread-safe check
       {
-        _backgroundException = ex;
+        if (_backgroundException != null) {
+          throw new Exception("Application initialization failed", _backgroundException);
+        }
       }
-
-      if (_logWriter != null) {
-        WriteOutLogs(_logWriter);
-      }
-
-      throw new Exception("Application initialization failed", ex);
-    }
-
-    lock (_backgroundExceptionLock) // NEW: Thread-safe check
-    {
-      if (_backgroundException != null) {
-        throw new Exception("Application initialization failed", _backgroundException);
-      }
+    } catch {
+      Dispose();
+      throw;
     }
   }
 
@@ -107,67 +111,74 @@ public partial class AppTestHelper : IDisposable {
     _driverName = driverName;
     _logWriter = logWriter;
     _runApplication = true;
-    _booting = new SemaphoreSlim(0, 1);
 
-    CommonInit(width, height, timeout);
+    try {
+      CommonInit(width, height, timeout);
 
-    // Start the application in a background thread
-    _runTask = Task.Run(() => {
-      _loggerScope = Logging.PushLogger(_testLogger!);
+      // Start the application on a dedicated thread so the main loop does not starve the ThreadPool.
+      _runTask = Task.Factory.StartNew(() => {
+        _loggerScope = Logging.PushLogger(_testLogger!);
 
-      try {
         try {
-          App?.Init(driverName);
-          Driver.Force16Colors = false;
-        } catch (Exception e) {
-          Logging.Error(e.Message);
-          _runCancellationTokenSource.Cancel();
-        } finally {
-          _booting.Release();
-        }
-
-        if (App is { Initialized: true }) {
-          IRunnable runnable = runnableBuilder();
-
-          runnable.IsRunningChanged += (s, e) => {
-            if (!e.Value) {
-              Finished = true;
-            }
-          };
-          App?.Run(runnable); // This will block, but it's on a background thread now
-
-          if (runnable is View runnableView) {
-            runnableView.Dispose();
+          try {
+            App?.Init(driverName);
+            Driver.Force16Colors = false;
+          } catch (Exception e) {
+            Logging.Error(e.Message);
+            _runCancellationTokenSource.Cancel();
+          } finally {
+            _booting.Release();
           }
 
-          //Logging.Trace ("Application.Run completed");
-          App?.Dispose();
-          _runCancellationTokenSource.Cancel();
-        }
-      } catch (OperationCanceledException) {
-        Logging.Trace("OperationCanceledException");
-      } catch (Exception ex) {
-        _backgroundException = ex;
-        _ansiInput.ExternalCancellationTokenSource!.Cancel();
-      } finally {
-        CleanupApplication();
+          if (App is { Initialized: true }) {
+            IRunnable runnable = runnableBuilder();
 
-        if (_logWriter != null) {
-          WriteOutLogs(_logWriter);
+            runnable.IsRunningChanged += (s, e) => {
+              if (!e.Value) {
+                Finished = true;
+              }
+            };
+            App?.Run(runnable); // This will block, but it's on a dedicated thread now
+
+            if (runnable is View runnableView) {
+              runnableView.Dispose();
+            }
+
+            //Logging.Trace ("Application.Run completed");
+            App?.Dispose();
+            _runCancellationTokenSource.Cancel();
+          }
+        } catch (OperationCanceledException) {
+          Logging.Trace("OperationCanceledException");
+        } catch (Exception ex) {
+          lock (_backgroundExceptionLock) {
+            _backgroundException = ex;
+          }
+          _ansiInput.ExternalCancellationTokenSource!.Cancel();
+        } finally {
+          CleanupApplication();
+
+          if (_logWriter != null) {
+            WriteOutLogs(_logWriter);
+          }
+        }
+      }, _runCancellationTokenSource.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+      // Wait for booting to complete with a timeout to avoid hangs
+      if (!_booting.Wait(_timeout)) {
+        throw new TimeoutException($"Application failed to start within {_timeout}.");
+      }
+
+      ResizeConsole(width, height);
+
+      lock (_backgroundExceptionLock) {
+        if (_backgroundException is { }) {
+          throw new Exception("Application crashed", _backgroundException);
         }
       }
-    },
-                         _runCancellationTokenSource.Token);
-
-    // Wait for booting to complete with a timeout to avoid hangs
-    if (!_booting.WaitAsync(_timeout).Result) {
-      throw new TimeoutException($"Application failed to start within {_timeout}ms.");
-    }
-
-    ResizeConsole(width, height);
-
-    if (_backgroundException is { }) {
-      throw new Exception("Application crashed", _backgroundException);
+    } catch {
+      Dispose();
+      throw;
     }
   }
 
@@ -197,8 +208,6 @@ public partial class AppTestHelper : IDisposable {
     // 2. Timeout expires (test timeout)
     // 3. Direct cancel of ExternalCancellationTokenSource (hard stop/error)
 
-    // Remove frame limit
-    Application.MaximumIterationsPerSecond = ushort.MaxValue;
     Driver.Force16Colors = false;
 
     IComponentFactory? cf = null;
@@ -233,7 +242,9 @@ public partial class AppTestHelper : IDisposable {
       //Logging.Trace ($"Invoking action via WaitIteration");
       WaitIteration(doAction);
     } catch (Exception ex) {
-      _backgroundException = ex;
+      lock (_backgroundExceptionLock) {
+        _backgroundException = ex;
+      }
       HardStop();
 
       throw;
@@ -249,6 +260,10 @@ public partial class AppTestHelper : IDisposable {
   /// <param name="action"></param>
   /// <returns></returns>
   public AppTestHelper WaitIteration(Action<IApplication>? action = null) {
+    if (_timeoutCts is { IsCancellationRequested: true }) {
+      throw new TimeoutException($"AppTestHelper timed out after {_timeout} while waiting for UI iteration.");
+    }
+
     // If application has already exited don't wait!
     if (Finished || _runCancellationTokenSource.Token.IsCancellationRequested || _ansiInput.ExternalCancellationTokenSource!.Token.IsCancellationRequested) {
       Logging.Warning("WaitIteration called after context was stopped");
@@ -264,29 +279,46 @@ public partial class AppTestHelper : IDisposable {
     if (action is null) {
       action = app => { };
     }
-    CancellationTokenSource ctsActionCompleted = new();
+    using var actionCompleted = new ManualResetEventSlim(false);
+    var completionLock = new object();
+    bool disposed = false;
 
     App?.Invoke(app => {
       try {
         action(app);
-
-        //Logging.Trace ("Action completed");
-        ctsActionCompleted.Cancel();
       } catch (Exception e) {
         Logging.Warning($"Action failed with exception: {e}");
-        _backgroundException = e;
+        lock (_backgroundExceptionLock) {
+          _backgroundException = e;
+        }
         _ansiInput.ExternalCancellationTokenSource?.Cancel();
+      } finally {
+        lock (completionLock) {
+          if (!disposed) {
+            actionCompleted.Set();
+          }
+        }
       }
     });
 
-    // Blocks until any of these are cancelled:
+    // Blocks until any of these triggers:
     // - _runCancellationTokenSource: normal stop
     // - ExternalCancellationTokenSource: timeout or error (may fire independently)
-    // - ctsActionCompleted: the action finished successfully
-    WaitHandle.WaitAny([
-        _runCancellationTokenSource.Token.WaitHandle,
-        _ansiInput.ExternalCancellationTokenSource!.Token.WaitHandle,
-        ctsActionCompleted.Token.WaitHandle]);
+    // - actionCompleted: the action finished successfully
+    try {
+      WaitHandle.WaitAny([
+          _runCancellationTokenSource.Token.WaitHandle,
+          _ansiInput.ExternalCancellationTokenSource!.Token.WaitHandle,
+          actionCompleted.WaitHandle]);
+    } finally {
+      lock (completionLock) {
+        disposed = true;
+      }
+    }
+
+    if (_timeoutCts is { IsCancellationRequested: true }) {
+      throw new TimeoutException($"AppTestHelper timed out after {_timeout} while waiting for UI iteration.");
+    }
 
     // Logging.Trace ($"Return from WaitIteration");
     return this;
@@ -378,7 +410,17 @@ public partial class AppTestHelper : IDisposable {
       return this;
     }
 
-    WaitIteration(app => { app.RequestStop(); });
+    if (!Finished && !_runCancellationTokenSource.Token.IsCancellationRequested &&
+        _timeoutCts is not { IsCancellationRequested: true }) {
+      WaitIteration(app => { app.RequestStop(); });
+    } else {
+      _runCancellationTokenSource.Cancel();
+      try {
+        App?.RequestStop();
+      } catch {
+        // Ignore errors during forced shutdown after timeout/cancellation.
+      }
+    }
 
     // Wait for the application to stop, but give it a 1-second timeout
     const int WAIT_TIMEOUT_MS = 1000;
@@ -417,7 +459,9 @@ public partial class AppTestHelper : IDisposable {
   /// </summary>
   public void HardStop(Exception? ex = null) {
     if (ex != null) {
-      _backgroundException = ex;
+      lock (_backgroundExceptionLock) {
+        _backgroundException = ex;
+      }
     }
 
     Logging.Critical($"HardStop called with exception: {_backgroundException}");
@@ -461,8 +505,6 @@ public partial class AppTestHelper : IDisposable {
     _loggerScope?.Dispose();
     _loggerScope = null;
     Finished = true;
-
-    Application.MaximumIterationsPerSecond = Application.DefaultMaximumIterationsPerSecond;
   }
 
   /// <summary>
