@@ -42,6 +42,10 @@ public static class Program {
         () => new AuthService(credentialStore.Value, _configPath, _cookiesPath, _tokensPath)));
 
     rootCommand.SetAction(async (parseResult, cancellationToken) => {
+      SixLabors.ImageSharp.Configuration.Default.MemoryAllocator =
+          SixLabors.ImageSharp.Memory.MemoryAllocator.Create(
+              new SixLabors.ImageSharp.Memory.MemoryAllocatorOptions { MaximumPoolSizeMegabytes = 16 });
+
       var builder = new TuiConfigurationBuilder(ProductName);
       if (File.Exists(_configPath)) {
         var configFile = File.ReadAllText(_configPath);

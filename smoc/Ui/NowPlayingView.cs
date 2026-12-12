@@ -36,7 +36,8 @@ public sealed class NowPlayingView : View {
   private readonly Label _positionLabel;
   private readonly ProgressBar _progressBar;
   private readonly Label _durationLabel;
-  private Album? _currentAlbum;
+  private string? _currentAlbumId;
+  private Song? _currentSong;
   private CancellationTokenSource? _albumArtCancellationTokenSource;
   private bool _showVisualization = false;
 
@@ -140,44 +141,101 @@ public sealed class NowPlayingView : View {
   }
 
   private void OnPositionChanged(object? sender, TimeSpan e) {
-    _positionLabel.Text = e.ToString("mm\\:ss");
-    _durationLabel.Text = _playbackQueueService.Duration.ToString("mm\\:ss");
+    if (!Visible) {
+      return;
+    }
 
-    var progress = (float)Math.Round(e / _playbackQueueService.Duration, 2);
+    UpdatePosition(e);
+  }
+
+  private void UpdatePosition(TimeSpan position) {
+    TimeSpan duration = _playbackQueueService.Duration;
+    SetLabelText(_positionLabel, position.ToString("mm\\:ss"));
+    SetLabelText(_durationLabel, duration.ToString("mm\\:ss"));
+
+    float progress = duration > TimeSpan.Zero
+        ? (float)Math.Round(position / duration, 2)
+        : 0f;
     if (_progressBar.Fraction != progress) {
       _progressBar.Fraction = progress;
     }
   }
 
-  private async void OnSongChanged(object? sender, Song? song) {
-    if (song is not { }) {
+  private void OnSongChanged(object? sender, Song? song) {
+    if (song is null) {
       Reset();
       return;
     }
 
-    _songLabel.Text = song.Title;
-    _artistLabel.Text = song.Artist.Name;
+    _currentSong = song;
+    SetLabelText(_songLabel, song.Title);
+    SetLabelText(_artistLabel, song.Artist.Name);
 
     // Only bother downloading the album art if it has changed.
     if (!song.Album.Covers.Any()) {
+      CancelAlbumArtLoad();
+      _currentAlbumId = null;
       _albumArtView.ClearImage();
       _albumArtView.BorderStyle = LineStyle.Dashed;
-    } else if (_currentAlbum != song.Album) {
-      _currentAlbum = song.Album;
-      _albumArtCancellationTokenSource?.Cancel();
-      _albumArtCancellationTokenSource = new CancellationTokenSource();
-      var token = _albumArtCancellationTokenSource.Token;
-      try {
-        var image = await _streamingClient.GetAlbumArtAsync(song.Album, (covers) => covers.OrderByDescending(c => c.Width).First(), token);
-        Logging.Debug($"Album art loaded: {song.Title}");
-        token.ThrowIfCancellationRequested();
-        _albumArtView.BorderStyle = LineStyle.None;
-        _albumArtView.SetImage(image);
-      } catch (OperationCanceledException) {
-        Logging.Debug($"Album art load cancelled: {song.Title}");
-      } catch (Exception ex) {
-        Logging.Error($"Failed to load album art for {song.Title}: {ex.Message}");
+      return;
+    }
+
+    if (!Visible) {
+      CancelAlbumArtLoad();
+      return;
+    }
+
+    if (!string.Equals(_currentAlbumId, song.Album.Id, StringComparison.Ordinal)) {
+      _ = LoadAlbumArtAsync(song);
+    }
+  }
+
+  private async Task LoadAlbumArtAsync(Song song) {
+    _currentAlbumId = song.Album.Id;
+    var cts = new CancellationTokenSource();
+    var oldCts = Interlocked.Exchange(ref _albumArtCancellationTokenSource, cts);
+    oldCts?.Cancel();
+    oldCts?.Dispose();
+    CancellationToken token = cts.Token;
+
+    try {
+      var image = await _streamingClient.GetAlbumArtAsync(
+          song.Album, (covers) => covers.OrderByDescending(c => c.Width).First(), token);
+      if (token.IsCancellationRequested) {
+        image.Dispose();
+        return;
       }
+
+      Logging.Debug($"Album art loaded: {song.Title}");
+      _albumArtView.BorderStyle = LineStyle.None;
+      _albumArtView.SetImage(image);
+    } catch (OperationCanceledException) {
+      Logging.Debug($"Album art load cancelled: {song.Title}");
+    } catch (Exception ex) {
+      if (ReferenceEquals(_albumArtCancellationTokenSource, cts)) {
+        _currentAlbumId = null;
+      }
+      Logging.Error($"Failed to load album art for {song.Title}: {ex.Message}");
+    } finally {
+      if (ReferenceEquals(_albumArtCancellationTokenSource, cts)) {
+        _albumArtCancellationTokenSource = null;
+        cts.Dispose();
+      }
+    }
+  }
+
+  private void CancelAlbumArtLoad() {
+    var oldCts = Interlocked.Exchange(ref _albumArtCancellationTokenSource, null);
+    if (oldCts is not null) {
+      oldCts.Cancel();
+      oldCts.Dispose();
+      _currentAlbumId = null;
+    }
+  }
+
+  private static void SetLabelText(Label label, string text) {
+    if (!string.Equals(label.Text, text, StringComparison.Ordinal)) {
+      label.Text = text;
     }
   }
 
@@ -185,12 +243,24 @@ public sealed class NowPlayingView : View {
   protected override void OnVisibleChanged() {
     base.OnVisibleChanged();
     _playbackQueueService.IsSpectrumActive = Visible && _histogramView.Visible;
+    if (!Visible) {
+      return;
+    }
+
+    if (_currentSong is not null) {
+      UpdatePosition(_playbackQueueService.CurrentTime);
+      if (_currentSong.Album.Covers.Any() &&
+          !string.Equals(_currentAlbumId, _currentSong.Album.Id, StringComparison.Ordinal)) {
+        _ = LoadAlbumArtAsync(_currentSong);
+      }
+    } else if (_playbackQueueService.Duration > TimeSpan.Zero) {
+      UpdatePosition(_playbackQueueService.CurrentTime);
+    }
   }
 
+  /// <inheritdoc />
   protected override void Dispose(bool disposing) {
-    _albumArtCancellationTokenSource?.Cancel();
-    _albumArtCancellationTokenSource?.Dispose();
-    _albumArtCancellationTokenSource = null;
+    CancelAlbumArtLoad();
     _commandService.UnregisterCommand("np");
     _commandService.UnregisterCommand("np-vis");
     _commandService.UnregisterCommand("np-vis-fps");
@@ -204,17 +274,22 @@ public sealed class NowPlayingView : View {
   }
 
   private void Reset() {
+    CancelAlbumArtLoad();
+    _currentSong = null;
+    _currentAlbumId = null;
     _showVisualization = false;
     _albumArtView.Visible = true;
     _histogramView.Visible = false;
     _playbackQueueService.IsSpectrumActive = false;
-    _songLabel.Text = Messages.NO_SONG;
-    _artistLabel.Text = Messages.NO_ARTIST;
-    _positionLabel.Text = "--:--";
-    _durationLabel.Text = "--:--";
+    SetLabelText(_songLabel, Messages.NO_SONG);
+    SetLabelText(_artistLabel, Messages.NO_ARTIST);
+    SetLabelText(_positionLabel, "--:--");
+    SetLabelText(_durationLabel, "--:--");
     _albumArtView.ClearImage();
     _albumArtView.BorderStyle = LineStyle.Dashed;
-    _progressBar.Fraction = 0.0f;
+    if (_progressBar.Fraction != 0.0f) {
+      _progressBar.Fraction = 0.0f;
+    }
   }
 
   private void ToggleVisualization() {
