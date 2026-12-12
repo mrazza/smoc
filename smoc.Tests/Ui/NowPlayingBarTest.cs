@@ -254,4 +254,120 @@ public class NowPlayingBarTest {
   private static Image<Rgba32> GetImage() {
     return new Image<Rgba32>(10, 10);
   }
+
+  /// <summary>
+  /// Verifies that distinct Album instances with the same Album.Id and new Covers enumerables only fetch art once.
+  /// </summary>
+  [Fact]
+  public void OnSongChanged_DistinctAlbumInstancesWithSameId_FetchesArtOnce() {
+    var artist = new Artist("123", "Radiohead");
+    var album1 = new Album("album-1", artist, "OK Computer",
+        [new AlbumCover("http://url.com/1.jpg", 128, 128)]);
+    var album2 = new Album("album-1", artist, "OK Computer",
+        [new AlbumCover("http://url.com/1.jpg", 128, 128)]);
+    var song1 = new Song("song-1", album1, "Airbag", TimeSpan.FromMinutes(4), 1);
+    var song2 = new Song("song-2", album2, "Paranoid Android", TimeSpan.FromMinutes(6), 2);
+
+    EventHandler<Song?>? handler = null;
+    _mockPlaybackQueue.SetupAdd(ps => ps.SongChanged += It.IsAny<EventHandler<Song?>>())
+        .Callback<EventHandler<Song?>>(h => handler = h);
+    using var image = GetImage();
+    _mockStreamingClient.Setup(client => client.GetAlbumArtAsync(
+            It.Is<Album>(a => a.Id == "album-1"),
+            It.IsAny<Func<IEnumerable<AlbumCover>, AlbumCover>>(),
+            It.IsAny<CancellationToken>()))
+        .ReturnsAsync(image);
+
+    using var context = NewNowPlayingContext()
+        .Then(_ => handler?.Invoke(null, song1))
+        .Then(_ => handler?.Invoke(null, song2));
+
+    _mockStreamingClient.Verify(
+        client => client.GetAlbumArtAsync(
+            It.Is<Album>(a => a.Id == "album-1"),
+            It.IsAny<Func<IEnumerable<AlbumCover>, AlbumCover>>(),
+            It.IsAny<CancellationToken>()),
+        Times.Once());
+  }
+
+  /// <summary>
+  /// Verifies that transitioning from Album A to a coverless song and back to Album A reloads art.
+  /// </summary>
+  [Fact]
+  public void OnSongChanged_AlbumAToCoverlessToAlbumA_ReloadsArt() {
+    var songA1 = EntityTestFactory.GenerateSong(id: "s1", trackName: "Track 1");
+    var coverlessSong = EntityTestFactory.GenerateSong(id: "s2", trackName: "Coverless", noArt: true);
+    var songA2 = EntityTestFactory.GenerateSong(id: "s3", trackName: "Track 2");
+
+    EventHandler<Song?>? handler = null;
+    _mockPlaybackQueue.SetupAdd(ps => ps.SongChanged += It.IsAny<EventHandler<Song?>>())
+        .Callback<EventHandler<Song?>>(h => handler = h);
+    _mockStreamingClient.Setup(client => client.GetAlbumArtAsync(
+            It.IsAny<Album>(),
+            It.IsAny<Func<IEnumerable<AlbumCover>, AlbumCover>>(),
+            It.IsAny<CancellationToken>()))
+        .ReturnsAsync(() => GetImage());
+
+    using var context = NewNowPlayingContext()
+        .Then(_ => handler?.Invoke(null, songA1))
+        .Then(_ => handler?.Invoke(null, coverlessSong))
+        .Then(_ => handler?.Invoke(null, songA2));
+
+    _mockStreamingClient.Verify(
+        client => client.GetAlbumArtAsync(
+            It.IsAny<Album>(),
+            It.IsAny<Func<IEnumerable<AlbumCover>, AlbumCover>>(),
+            It.IsAny<CancellationToken>()),
+        Times.Exactly(2));
+  }
+
+  /// <summary>
+  /// Verifies that an album art image returned after cancellation is disposed.
+  /// </summary>
+  [Fact]
+  public void OnSongChanged_WhenCancelledBeforeReturn_DisposesReturnedImage() {
+    var song1 = EntityTestFactory.GenerateSong(id: "s1", trackName: "Track 1");
+    var song2 = EntityTestFactory.GenerateSong(id: "s2", trackName: "Track 2", noArt: true);
+    EventHandler<Song?>? songHandler = null;
+    _mockPlaybackQueue.SetupAdd(ps => ps.SongChanged += It.IsAny<EventHandler<Song?>>())
+        .Callback<EventHandler<Song?>>(h => songHandler = h);
+
+    var tcs = new TaskCompletionSource<Image<Rgba32>>();
+    _mockStreamingClient.Setup(client => client.GetAlbumArtAsync(
+            song1.Album,
+            It.IsAny<Func<IEnumerable<AlbumCover>, AlbumCover>>(),
+            It.IsAny<CancellationToken>()))
+        .Returns(tcs.Task);
+
+    using var context = NewNowPlayingContext()
+        .Then(_ => songHandler?.Invoke(null, song1))
+        .Then(_ => songHandler?.Invoke(null, song2));
+
+    var staleImage = GetImage();
+    tcs.SetResult(staleImage);
+    context.WaitIteration();
+    context.WaitIteration();
+
+    Assert.Throws<ObjectDisposedException>(() => staleImage.Clone());
+  }
+
+  /// <summary>
+  /// Verifies that OnPositionChanged handles zero duration without throwing or setting NaN progress.
+  /// </summary>
+  [Fact]
+  public void OnPositionChanged_WhenDurationIsZero_SetsZeroFraction() {
+    EventHandler<TimeSpan>? handler = null;
+    _mockPlaybackQueue.SetupAdd(ps => ps.PositionChanged += It.IsAny<EventHandler<TimeSpan>>())
+        .Callback<EventHandler<TimeSpan>>(h => handler = h);
+    _mockPlaybackQueue.SetupGet(ps => ps.Duration).Returns(TimeSpan.Zero);
+
+    var bar = NewNowPlaying();
+    using var context = NewContext().AddAndLayout(bar)
+        .Then(_ => handler?.Invoke(null, TimeSpan.FromSeconds(10)));
+
+    var progressBarField = typeof(NowPlayingBar).GetField("_progressBar", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    var progressBar = (ProgressBar?)progressBarField?.GetValue(bar);
+    Assert.NotNull(progressBar);
+    Assert.Equal(0f, progressBar.Fraction);
+  }
 }

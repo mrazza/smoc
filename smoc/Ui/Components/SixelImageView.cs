@@ -14,6 +14,7 @@ namespace Smoc.Ui.Components;
 /// A view that renders images using Sixel graphics sequences.
 /// </summary>
 public sealed class SixelImageView : ImageView {
+  private readonly object _imageLock = new();
   private Image<Rgba32>? _image;
   private CancellationTokenSource? _cancellationTokenSource;
   private IDriver? _subscribedDriver;
@@ -51,11 +52,17 @@ public sealed class SixelImageView : ImageView {
     _cancellationTokenSource?.Dispose();
     _cancellationTokenSource = null;
 
-    if (_image is null) {
+    bool hadImage;
+    lock (_imageLock) {
+      hadImage = _image is not null;
+      _image?.Dispose();
+      _image = null;
+    }
+
+    if (!hadImage && Image is null) {
       return;
     }
 
-    _image = null;
     Image = null;
     SetNeedsDraw();
   }
@@ -65,7 +72,14 @@ public sealed class SixelImageView : ImageView {
   /// </summary>
   /// <param name="image">The image to display.</param>
   public void SetImage(Image<Rgba32> image) {
-    _image = image;
+    lock (_imageLock) {
+      var oldImage = _image;
+      _image = image;
+      if (oldImage is not null && !ReferenceEquals(oldImage, image)) {
+        oldImage.Dispose();
+      }
+    }
+
     UpdateSixelData();
   }
 
@@ -97,15 +111,22 @@ public sealed class SixelImageView : ImageView {
   }
 
   private void OnSixelSupportChanged(object? sender, ValueChangedEventArgs<SixelSupportResult?> e) {
-    if (e.NewValue is { IsSupported: true } && _image is not null) {
+    bool hasImage;
+    lock (_imageLock) {
+      hasImage = _image is not null;
+    }
+
+    if (e.NewValue is { IsSupported: true } && hasImage) {
       SetNeedsLayout();
       UpdateSixelData();
     }
   }
 
   private void UpdateSixelData() {
-    if (_image is null) {
-      return;
+    lock (_imageLock) {
+      if (_image is null) {
+        return;
+      }
     }
 
     if (Driver?.SixelSupport is not { IsSupported: true }) {
@@ -116,22 +137,27 @@ public sealed class SixelImageView : ImageView {
       return;
     }
 
-    CancellationToken token;
     _cancellationTokenSource?.Cancel();
     _cancellationTokenSource?.Dispose();
     _cancellationTokenSource = new CancellationTokenSource();
-    token = _cancellationTokenSource.Token;
+    CancellationToken token = _cancellationTokenSource.Token;
 
     Task.Run(() => {
       Color[,] data;
       try {
-        data = GenerateSixelData();
+        data = GenerateSixelData(token);
+      } catch (OperationCanceledException) {
+        return;
       } catch (Exception ex) {
         Logging.Warning($"Failed to render album art: {ex.Message}");
         return;
       }
 
-      App!.Invoke(() => {
+      if (token.IsCancellationRequested || App is null) {
+        return;
+      }
+
+      App.Invoke(() => {
         if (token.IsCancellationRequested) {
           return;
         }
@@ -142,9 +168,9 @@ public sealed class SixelImageView : ImageView {
     }, token);
   }
 
-  private Color[,] GenerateSixelData() {
+  private Color[,] GenerateSixelData(CancellationToken token) {
     var support = Driver?.SixelSupport;
-    if (_image is null || support is not { IsSupported: true }) {
+    if (support is not { IsSupported: true }) {
       throw new InvalidOperationException("Sixel not supported.");
     }
 
@@ -161,15 +187,26 @@ public sealed class SixelImageView : ImageView {
       throw new InvalidOperationException("Target pixel dimensions must be positive to generate Sixel data.");
     }
 
-    double widthScale = (double)targetWidthInPixels / _image.Width;
-    double heightScale = (double)targetHeightInPixels / _image.Height;
-    double scale = Math.Min(widthScale, heightScale);
+    Image<Rgba32> resizedImage;
+    lock (_imageLock) {
+      token.ThrowIfCancellationRequested();
+      if (_image is null) {
+        throw new InvalidOperationException("Image is null.");
+      }
 
-    int newWidth = Math.Max(1, (int)(_image.Width * scale));
-    int newHeight = Math.Max(1, (int)(_image.Height * scale));
+      double widthScale = (double)targetWidthInPixels / _image.Width;
+      double heightScale = (double)targetHeightInPixels / _image.Height;
+      double scale = Math.Min(widthScale, heightScale);
 
-    using var resizedImage = _image.Clone(i => i.Resize(newWidth, newHeight));
-    return ConvertToColorArray(resizedImage);
+      int newWidth = Math.Max(1, (int)(_image.Width * scale));
+      int newHeight = Math.Max(1, (int)(_image.Height * scale));
+
+      resizedImage = _image.Clone(i => i.Resize(newWidth, newHeight));
+    }
+
+    using (resizedImage) {
+      return ConvertToColorArray(resizedImage);
+    }
   }
 
   private static Color[,] ConvertToColorArray(Image<Rgba32> image) {
@@ -198,6 +235,11 @@ public sealed class SixelImageView : ImageView {
       _cancellationTokenSource?.Cancel();
       _cancellationTokenSource?.Dispose();
       _cancellationTokenSource = null;
+
+      lock (_imageLock) {
+        _image?.Dispose();
+        _image = null;
+      }
     }
 
     base.Dispose(disposing);
