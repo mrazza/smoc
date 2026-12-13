@@ -1,8 +1,8 @@
 namespace Smoc.Ui;
 
 using System;
-using Smoc.Services;
 using Smoc.Configuration;
+using Smoc.Services;
 using Smoc.Streaming;
 using Smoc.Ui.Components;
 using Smoc.Ui.Models;

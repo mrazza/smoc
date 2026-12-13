@@ -1,7 +1,6 @@
 using Smoc.Services;
 using Smoc.Services.Audio;
 using Smoc.Streaming;
-using Xunit;
 
 namespace smoc.Tests.Services;
 

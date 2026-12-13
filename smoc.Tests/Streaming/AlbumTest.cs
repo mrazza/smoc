@@ -1,5 +1,5 @@
-using Smoc.Streaming;
 using smoc.Tests.TestInfra;
+using Smoc.Streaming;
 
 namespace smoc.Tests.Streaming;
 

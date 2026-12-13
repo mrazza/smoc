@@ -1,6 +1,5 @@
 using Moq;
 using Smoc.Security.Windows;
-using Xunit;
 
 namespace smoc.Tests.Security.Windows;
 

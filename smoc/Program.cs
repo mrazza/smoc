@@ -5,11 +5,10 @@ using Smoc.Configuration;
 using Smoc.Security;
 using Smoc.Services.Caching;
 using Smoc.Streaming;
+using Smoc.Streaming.SoundCloud;
 using Smoc.Streaming.Subsonic;
 using Smoc.Streaming.YouTubeMusic;
-using Smoc.Streaming.SoundCloud;
 using Smoc.Ui;
-using Terminal.Gui;
 using Terminal.Gui.App;
 using Terminal.Gui.Configuration;
 

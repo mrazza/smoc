@@ -6,7 +6,7 @@ using Terminal.Gui.ViewBase;
 namespace smoc.Tests.TestInfra;
 
 /// <summary>
-/// Extension methods for <see cref="TerminalGuiFluentTesting.TestContext"/>.
+/// Extension methods for <see cref="AppTestHelper"/>.
 /// </summary>
 public static class ContextExtensions {
   private static readonly object _configLock = new();

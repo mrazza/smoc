@@ -1,6 +1,6 @@
 using System.Text;
-using Smoc.Services.Caching;
 using smoc.Tests.TestInfra;
+using Smoc.Services.Caching;
 
 namespace smoc.Tests.Services.Caching;
 

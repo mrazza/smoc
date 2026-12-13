@@ -1,15 +1,14 @@
-using Terminal.Gui.Time;
 using Smoc.Configuration;
+using Terminal.Gui.Time;
 
 namespace Smoc.Ui.Components;
 
 using System;
 using System.Drawing;
 using Smoc.Services;
-using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
-using Color = Terminal.Gui.Drawing.Color;
 using Attribute = Terminal.Gui.Drawing.Attribute;
+using Color = Terminal.Gui.Drawing.Color;
 
 /// <summary>
 /// A terminal view that renders a beautiful dynamic frequency histogram/equalizer

@@ -16,7 +16,7 @@ public sealed class CommandService {
   /// <summary>
   /// Registers a new command handler.
   /// </summary>
-  /// <param name="command">The command name (e.g. "a" in the "a/<artist_name>" command).</param>
+  /// <param name="command">The command name (e.g. "a" in the "a/&lt;artist_name&gt;" command).</param>
   /// <param name="handler">The handler to callback when the command is executed.</param>
   /// <exception cref="ArgumentException">Thrown if the command is already registered.</exception>
   public void RegisterCommand(string command, CommandHandler handler) {

@@ -1,7 +1,5 @@
 using Moq;
-using Smoc.Security;
 using Smoc.Security.MacOs;
-using Xunit;
 
 namespace smoc.Tests.Security.MacOs;
 

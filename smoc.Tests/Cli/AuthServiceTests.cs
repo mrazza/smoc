@@ -3,10 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Moq;
 using Smoc.Cli.Auth;
-using Smoc.Cli.Auth.YouTubeMusic;
 using Smoc.Security;
 using Smoc.Streaming.YouTubeMusic;
-using Xunit;
 
 namespace smoc.Tests.Cli;
 

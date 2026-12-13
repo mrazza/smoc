@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using Smoc;
 using Terminal.Gui.Configuration;
 using Terminal.Gui.Drawing;
-using Xunit;
 
 namespace smoc.Tests.Configuration;
 

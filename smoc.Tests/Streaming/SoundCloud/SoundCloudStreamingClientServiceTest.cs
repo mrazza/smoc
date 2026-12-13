@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
-using Smoc.Configuration;
 using Smoc.Services;
 using Smoc.Streaming;
 using Smoc.Streaming.SoundCloud;

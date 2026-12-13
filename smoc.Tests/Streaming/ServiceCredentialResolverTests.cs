@@ -5,7 +5,6 @@ using Smoc.Configuration;
 using Smoc.Security;
 using Smoc.Streaming;
 using Smoc.Streaming.YouTubeMusic;
-using Xunit;
 
 namespace smoc.Tests.Streaming;
 

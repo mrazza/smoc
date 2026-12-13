@@ -187,8 +187,8 @@ public class SoundFlowPlaybackServiceTest {
   }
 
   /// <summary>
-  /// Verifies chunked decoding across chunk boundaries, <see cref="PositionChanged"/> events,
-  /// and <see cref="EndOfStreamReached"/> notifications in <see cref="BufferedDecoderDataProvider"/>.
+  /// Verifies chunked decoding across chunk boundaries, <see cref="BufferedDecoderDataProvider.PositionChanged"/> events,
+  /// and <see cref="BufferedDecoderDataProvider.EndOfStreamReached"/> notifications in <see cref="BufferedDecoderDataProvider"/>.
   /// </summary>
   [Fact]
   public void BufferedDecoderDataProvider_ReadsAcrossChunksAndSignalsEndOfStream() {

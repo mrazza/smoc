@@ -1,9 +1,8 @@
 using System.Runtime.InteropServices;
-using System.Net.Http.Headers;
 using System.Text;
+using smoc.Tests.TestInfra;
 using Smoc.Services.Caching;
 using static Smoc.Services.Caching.TempFileCacheService;
-using smoc.Tests.TestInfra;
 
 namespace smoc.Tests.Services.Caching;
 

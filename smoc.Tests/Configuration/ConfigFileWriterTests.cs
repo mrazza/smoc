@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using Smoc.Configuration;
-using Xunit;
 
 namespace smoc.Tests.Configuration;
 

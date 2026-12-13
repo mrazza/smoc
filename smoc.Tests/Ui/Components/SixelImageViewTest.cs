@@ -1,4 +1,3 @@
-using System.Drawing;
 using Moq;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -9,7 +8,6 @@ using Terminal.Gui.Drawing;
 using Terminal.Gui.Drivers;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
-using Xunit;
 using Rectangle = System.Drawing.Rectangle;
 
 namespace smoc.Tests.Ui.Components;
