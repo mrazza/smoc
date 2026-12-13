@@ -29,8 +29,6 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
   private bool _isAddedToMixer;
   private readonly Action<SoundFlowPlaybackService>? _onDispose;
   private long _lastEmittedPositionTicks = long.MinValue;
-  private readonly EventHandler<PositionChangedEventArgs> _providerPositionChangedHandler;
-  private readonly EventHandler<EventArgs> _playerPlaybackEndedHandler;
   private volatile bool _isDisposed;
 
   /// <inheritdoc/>
@@ -165,10 +163,8 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
       Logging.Warning($"Failed to initialize spectrum analyzer: {ex.Message}");
     }
 
-    _providerPositionChangedHandler = OnProviderPositionChanged;
-    _playerPlaybackEndedHandler = OnPlayerPlaybackEnded;
-    _streamDataProvider.PositionChanged += _providerPositionChangedHandler;
-    _soundPlayer.PlaybackEnded += _playerPlaybackEndedHandler;
+    _streamDataProvider.PositionChanged += OnProviderPositionChanged;
+    _soundPlayer.PlaybackEnded += OnPlayerPlaybackEnded;
   }
 
   /// <summary>
@@ -302,8 +298,8 @@ public sealed class SoundFlowPlaybackService : IPlaybackService {
       }
     }
     _onDispose?.Invoke(this);
-    _streamDataProvider.PositionChanged -= _providerPositionChangedHandler;
-    _soundPlayer.PlaybackEnded -= _playerPlaybackEndedHandler;
+    _streamDataProvider.PositionChanged -= OnProviderPositionChanged;
+    _soundPlayer.PlaybackEnded -= OnPlayerPlaybackEnded;
     if (_spectrumAnalyzer != null) {
       _soundPlayer.RemoveAnalyzer(_spectrumAnalyzer);
     }
