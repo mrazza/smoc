@@ -46,6 +46,7 @@ public partial class AppTestHelper : IDisposable {
   private readonly string _driverName;
 
   // ===== Test Configuration =====
+  private static readonly TimeSpan _defaultStartupTimeout = TimeSpan.FromSeconds(30);
   private readonly bool _runApplication;
   private TimeSpan _timeout;
 
@@ -98,6 +99,8 @@ public partial class AppTestHelper : IDisposable {
           throw new Exception("Application initialization failed", _backgroundException);
         }
       }
+
+      _timeoutCts?.CancelAfter(_timeout);
     } catch {
       Dispose();
       throw;
@@ -107,13 +110,13 @@ public partial class AppTestHelper : IDisposable {
   /// <summary>
   ///     Constructor for tests that need to run the application with Application.Run.
   /// </summary>
-  internal AppTestHelper(Func<IRunnable> runnableBuilder, int width, int height, string driverName, TextWriter? logWriter = null, TimeSpan? timeout = null) {
+  internal AppTestHelper(Func<IRunnable> runnableBuilder, int width, int height, string driverName, TextWriter? logWriter = null, TimeSpan? timeout = null, TimeSpan? startupTimeout = null) {
     _driverName = driverName;
     _logWriter = logWriter;
     _runApplication = true;
 
     try {
-      CommonInit(width, height, timeout);
+      TimeSpan effectiveStartupTimeout = CommonInit(width, height, timeout, startupTimeout);
 
       // Start the application on a dedicated thread so the main loop does not starve the ThreadPool.
       _runTask = Task.Factory.StartNew(() => {
@@ -127,10 +130,14 @@ public partial class AppTestHelper : IDisposable {
             Logging.Error(e.Message);
             _runCancellationTokenSource.Cancel();
           } finally {
-            _booting.Release();
+            try {
+              _booting.Release();
+            } catch (ObjectDisposedException) {
+              // Ignore if Dispose already released resources after startup timeout.
+            }
           }
 
-          if (App is { Initialized: true }) {
+          if (App is { Initialized: true } && !_runCancellationTokenSource.IsCancellationRequested) {
             IRunnable runnable = runnableBuilder();
 
             runnable.IsRunningChanged += (s, e) => {
@@ -165,8 +172,9 @@ public partial class AppTestHelper : IDisposable {
       }, _runCancellationTokenSource.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
       // Wait for booting to complete with a timeout to avoid hangs
-      if (!_booting.Wait(_timeout)) {
-        throw new TimeoutException($"Application failed to start within {_timeout}.");
+      if (!_booting.Wait(effectiveStartupTimeout)) {
+        _runCancellationTokenSource.Cancel();
+        throw new TimeoutException($"Application failed to start within {effectiveStartupTimeout}.");
       }
 
       ResizeConsole(width, height);
@@ -176,6 +184,9 @@ public partial class AppTestHelper : IDisposable {
           throw new Exception("Application crashed", _backgroundException);
         }
       }
+
+      // Arm the test timeout only after the application has booted and processed its initial iteration.
+      _timeoutCts?.CancelAfter(_timeout);
     } catch {
       Dispose();
       throw;
@@ -185,8 +196,9 @@ public partial class AppTestHelper : IDisposable {
   /// <summary>
   ///     Common initialization for both constructors.
   /// </summary>
-  private void CommonInit(int width, int height, TimeSpan? timeout) {
+  private TimeSpan CommonInit(int width, int height, TimeSpan? timeout, TimeSpan? startupTimeout = null) {
     _timeout = timeout ?? TimeSpan.FromSeconds(30);
+    TimeSpan effectiveStartupTimeout = startupTimeout ?? (_timeout > _defaultStartupTimeout ? _timeout : _defaultStartupTimeout);
     _logsSb = new StringBuilder();
 
     _testLogger = LoggerFactory
@@ -195,7 +207,7 @@ public partial class AppTestHelper : IDisposable {
 
     // ✅ Link _runCancellationTokenSource with a timeout
     // This creates a token that responds to EITHER the run cancellation OR timeout
-    _timeoutCts = new CancellationTokenSource(_timeout);
+    _timeoutCts = new CancellationTokenSource(effectiveStartupTimeout);
     _ansiInput.ExternalCancellationTokenSource =
         CancellationTokenSource.CreateLinkedTokenSource(_runCancellationTokenSource.Token, _timeoutCts.Token);
 
@@ -224,6 +236,7 @@ public partial class AppTestHelper : IDisposable {
     App = Application.Create(TimeProvider);
 
     //Logging.Trace ($"Driver: {_driverName}. Timeout: {_timeout}");
+    return effectiveStartupTimeout;
   }
 
   /// <summary>
@@ -411,21 +424,28 @@ public partial class AppTestHelper : IDisposable {
     }
 
     if (!Finished && !_runCancellationTokenSource.Token.IsCancellationRequested &&
-        _timeoutCts is not { IsCancellationRequested: true }) {
-      WaitIteration(app => { app.RequestStop(); });
-    } else {
-      _runCancellationTokenSource.Cancel();
+        _timeoutCts is not { IsCancellationRequested: true } &&
+        App is { Initialized: true }) {
       try {
-        App?.RequestStop();
-      } catch {
-        // Ignore errors during forced shutdown after timeout/cancellation.
+        WaitIteration(app => { app.RequestStop(); });
+      } catch (Exception ex) when (ex is TimeoutException or NotInitializedException or ObjectDisposedException) {
+        ForceStopApplication();
       }
+    } else {
+      ForceStopApplication();
     }
 
     // Wait for the application to stop, but give it a 1-second timeout
     const int WAIT_TIMEOUT_MS = 1000;
 
-    if (!_runTask.Wait(TimeSpan.FromMilliseconds(WAIT_TIMEOUT_MS))) {
+    bool exited;
+    try {
+      exited = _runTask.Wait(TimeSpan.FromMilliseconds(WAIT_TIMEOUT_MS));
+    } catch (AggregateException ex) when (ex.InnerExceptions.All(e => e is OperationCanceledException)) {
+      exited = true;
+    }
+
+    if (!exited) {
       _runCancellationTokenSource.Cancel();
 
       // No need to manually cancel ExternalCancellationTokenSource
@@ -451,6 +471,15 @@ public partial class AppTestHelper : IDisposable {
     }
 
     return this;
+  }
+
+  private void ForceStopApplication() {
+    _runCancellationTokenSource.Cancel();
+    try {
+      App?.RequestStop();
+    } catch {
+      // Ignore errors during forced shutdown after timeout/cancellation.
+    }
   }
 
   /// <summary>
