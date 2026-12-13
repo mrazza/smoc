@@ -9,4 +9,31 @@ namespace Smoc.Streaming;
 /// <param name="Covers">The album covers.</param>
 /// <param name="ReleaseYear">The year the album was released.</param>
 /// <param name="Type">The type of release (Album, Ep, Single).</param>
-public sealed record Album(string Id, Artist Artist, string Name, IEnumerable<AlbumCover> Covers, int? ReleaseYear = null, AlbumType Type = AlbumType.Album) : Entity(Id);
+public sealed record Album(string Id, Artist Artist, string Name, IEnumerable<AlbumCover> Covers, int? ReleaseYear = null, AlbumType Type = AlbumType.Album) : Entity(Id) {
+  /// <inheritdoc/>
+  public bool Equals(Album? other) {
+    if (ReferenceEquals(this, other)) {
+      return true;
+    }
+
+    return other is not null &&
+      base.Equals(other) &&
+      EqualityComparer<Artist>.Default.Equals(Artist, other.Artist) &&
+      EqualityComparer<string>.Default.Equals(Name, other.Name) &&
+      SequenceEquality.Equals(Covers, other.Covers) &&
+      ReleaseYear == other.ReleaseYear &&
+      Type == other.Type;
+  }
+
+  /// <inheritdoc/>
+  public override int GetHashCode() {
+    var hash = new HashCode();
+    hash.Add(base.GetHashCode());
+    hash.Add(Artist);
+    hash.Add(Name);
+    SequenceEquality.AddToHashCode(ref hash, Covers);
+    hash.Add(ReleaseYear);
+    hash.Add(Type);
+    return hash.ToHashCode();
+  }
+}

@@ -16,4 +16,31 @@ public record AlbumWithSongs(
     [property: JsonPropertyName("artist")] string ArtistName,
     [property: JsonPropertyName("artistId")] string ArtistId,
     [property: JsonPropertyName("song")] List<Song>? Songs
-);
+) {
+  /// <inheritdoc/>
+  public virtual bool Equals(AlbumWithSongs? other) {
+    if (ReferenceEquals(this, other)) {
+      return true;
+    }
+
+    return other is not null &&
+      EqualityContract == other.EqualityContract &&
+      EqualityComparer<string>.Default.Equals(Id, other.Id) &&
+      EqualityComparer<string>.Default.Equals(Name, other.Name) &&
+      EqualityComparer<string>.Default.Equals(ArtistName, other.ArtistName) &&
+      EqualityComparer<string>.Default.Equals(ArtistId, other.ArtistId) &&
+      SequenceEquality.Equals(Songs, other.Songs);
+  }
+
+  /// <inheritdoc/>
+  public override int GetHashCode() {
+    var hash = new HashCode();
+    hash.Add(EqualityContract);
+    hash.Add(Id);
+    hash.Add(Name);
+    hash.Add(ArtistName);
+    hash.Add(ArtistId);
+    SequenceEquality.AddToHashCode(ref hash, Songs);
+    return hash.ToHashCode();
+  }
+}
