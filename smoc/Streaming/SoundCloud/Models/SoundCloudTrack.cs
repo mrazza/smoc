@@ -26,7 +26,26 @@ public record SoundCloudTrack(
 /// <param name="Transcodings">The list of transcodings.</param>
 public record SoundCloudMedia(
     [property: JsonPropertyName("transcodings")] List<SoundCloudTranscoding> Transcodings
-);
+) {
+  /// <inheritdoc/>
+  public virtual bool Equals(SoundCloudMedia? other) {
+    if (ReferenceEquals(this, other)) {
+      return true;
+    }
+
+    return other is not null &&
+      EqualityContract == other.EqualityContract &&
+      SequenceEquality.Equals(Transcodings, other.Transcodings);
+  }
+
+  /// <inheritdoc/>
+  public override int GetHashCode() {
+    var hash = new HashCode();
+    hash.Add(EqualityContract);
+    SequenceEquality.AddToHashCode(ref hash, Transcodings);
+    return hash.ToHashCode();
+  }
+}
 
 /// <summary>
 /// Represents a SoundCloud transcoding.
