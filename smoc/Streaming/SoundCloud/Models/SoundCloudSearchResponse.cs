@@ -21,7 +21,7 @@ public record SoundCloudSearchResponse<T>(
     return other is not null &&
       EqualityContract == other.EqualityContract &&
       SequenceEquality.Equals(Collection, other.Collection) &&
-      EqualityComparer<string?>.Default.Equals(NextHref, other.NextHref);
+      NextHref == other.NextHref;
   }
 
   /// <inheritdoc/>

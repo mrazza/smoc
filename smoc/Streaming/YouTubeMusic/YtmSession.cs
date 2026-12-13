@@ -17,7 +17,7 @@ public record YtmSession(IReadOnlyList<Cookie> Cookies, YtmTokens Tokens) {
     return other is not null &&
       EqualityContract == other.EqualityContract &&
       SequenceEquality.Equals(Cookies, other.Cookies) &&
-      EqualityComparer<YtmTokens>.Default.Equals(Tokens, other.Tokens);
+      Tokens == other.Tokens;
   }
 
   /// <inheritdoc/>

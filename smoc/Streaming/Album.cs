@@ -18,8 +18,8 @@ public sealed record Album(string Id, Artist Artist, string Name, IEnumerable<Al
 
     return other is not null &&
       base.Equals(other) &&
-      EqualityComparer<Artist>.Default.Equals(Artist, other.Artist) &&
-      EqualityComparer<string>.Default.Equals(Name, other.Name) &&
+      Artist == other.Artist &&
+      Name == other.Name &&
       SequenceEquality.Equals(Covers, other.Covers) &&
       ReleaseYear == other.ReleaseYear &&
       Type == other.Type;

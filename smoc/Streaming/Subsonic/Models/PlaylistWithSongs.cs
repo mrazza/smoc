@@ -21,8 +21,8 @@ public record PlaylistWithSongs(
 
     return other is not null &&
       EqualityContract == other.EqualityContract &&
-      EqualityComparer<string>.Default.Equals(Id, other.Id) &&
-      EqualityComparer<string>.Default.Equals(Name, other.Name) &&
+      Id == other.Id &&
+      Name == other.Name &&
       SequenceEquality.Equals(Songs, other.Songs);
   }
 
