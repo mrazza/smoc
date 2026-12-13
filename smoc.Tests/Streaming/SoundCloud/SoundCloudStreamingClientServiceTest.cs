@@ -3,7 +3,8 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
-using Smoc.Services;
+using smoc.Tests.Fakes;
+using smoc.Tests.TestInfra;
 using Smoc.Streaming;
 using Smoc.Streaming.SoundCloud;
 using Smoc.Streaming.SoundCloud.Models;
@@ -14,34 +15,6 @@ namespace smoc.Tests.Streaming.SoundCloud;
 /// Tests for the <see cref="SoundCloudStreamingClient"/> class.
 /// </summary>
 public class SoundCloudStreamingClientServiceTest {
-  private class MockHandler : HttpMessageHandler {
-    public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Handler { get; set; } = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Handler(request, cancellationToken);
-  }
-
-  private sealed class TrackingMemoryStream(byte[] buffer) : MemoryStream(buffer) {
-    public bool IsDisposed { get; private set; }
-
-    protected override void Dispose(bool disposing) {
-      IsDisposed = true;
-      base.Dispose(disposing);
-    }
-
-    public override ValueTask DisposeAsync() {
-      IsDisposed = true;
-      return base.DisposeAsync();
-    }
-  }
-
-  private sealed class DelegatingCacheService(
-      Func<string, Func<CancellationToken, Task<Stream>>, CancellationToken, Task<Stream>> onGetOrAdd) : ICacheService {
-    public Task Evict(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-    public Task<Stream> GetOrAddAsync(string key, Func<CancellationToken, Task<Stream>> factory, CancellationToken cancellationToken = default) {
-      return onGetOrAdd(key, factory, cancellationToken);
-    }
-  }
-
   /// <summary>
   /// Verifies that songs can be searched.
   /// </summary>
@@ -55,7 +28,7 @@ public class SoundCloudStreamingClientServiceTest {
     );
     var json = JsonSerializer.Serialize(response);
 
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
         Content = new StringContent(json)
       })
@@ -83,7 +56,7 @@ public class SoundCloudStreamingClientServiceTest {
     ));
     var streamInfo = new SoundCloudStreamResponse("http://actual-stream-url");
 
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => {
         var url = req.RequestUri!.ToString();
         if (url.Contains("/tracks/1")) {
@@ -128,7 +101,7 @@ public class SoundCloudStreamingClientServiceTest {
     var json = JsonSerializer.Serialize(response);
     AuthenticationHeaderValue? capturedAuth = null;
 
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => {
         capturedAuth = req.Headers.Authorization;
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
@@ -162,7 +135,7 @@ public class SoundCloudStreamingClientServiceTest {
     AuthenticationHeaderValue? apiAuth = null;
     AuthenticationHeaderValue? cdnAuth = null;
 
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => {
         var url = req.RequestUri!.ToString();
         if (url.Contains("/tracks/1") || url.Contains("stream-meta")) {
@@ -207,7 +180,7 @@ public class SoundCloudStreamingClientServiceTest {
 
     AuthenticationHeaderValue? lookAlikeHostAuth = null;
 
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => {
         var url = req.RequestUri!.ToString();
         if (url.Contains("/tracks/1")) {
@@ -247,7 +220,7 @@ public class SoundCloudStreamingClientServiceTest {
     var json = JsonSerializer.Serialize(response);
     AuthenticationHeaderValue? capturedAuth = null;
 
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => {
         capturedAuth = req.Headers.Authorization;
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
@@ -272,10 +245,10 @@ public class SoundCloudStreamingClientServiceTest {
     using var image = new Image<Rgba32>(12, 8);
     using var pngStream = new MemoryStream();
     await image.SaveAsPngAsync(pngStream, TestContext.Current.CancellationToken);
-    var trackingStream = new TrackingMemoryStream(pngStream.ToArray());
+    var trackingStream = new TrackedSeekableStream(pngStream.ToArray());
 
     string? requestedUrl = null;
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (req, _) => {
         requestedUrl = req.RequestUri!.ToString();
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
@@ -285,7 +258,7 @@ public class SoundCloudStreamingClientServiceTest {
     };
 
     string? capturedCacheKey = null;
-    var cacheService = new DelegatingCacheService(async (key, factory, ct) => {
+    var cacheService = new FakeCacheService(async (key, factory, ct) => {
       capturedCacheKey = key;
       return await factory(ct);
     });
@@ -311,7 +284,7 @@ public class SoundCloudStreamingClientServiceTest {
   /// </summary>
   [Fact]
   public async Task GetAlbumArtAsync_ThrowsWhenAlbumHasNoCovers() {
-    var httpClient = new HttpClient(new MockHandler());
+    var httpClient = new HttpClient(new FakeHttpMessageHandler());
     var client = SoundCloudStreamingClient.CreateForTesting(httpClient);
     var album = new Album("sc-1", new Artist("a1", "Artist 1"), "Album 1", []);
 
@@ -323,7 +296,7 @@ public class SoundCloudStreamingClientServiceTest {
   /// </summary>
   [Fact]
   public async Task GetAlbumArtAsync_PassesCacheFactoryCancellationToken() {
-    var handler = new MockHandler {
+    var handler = new FakeHttpMessageHandler {
       Handler = (_, ct) => {
         ct.ThrowIfCancellationRequested();
         throw new InvalidOperationException("Expected cache factory cancellation token to be cancelled.");
@@ -332,7 +305,7 @@ public class SoundCloudStreamingClientServiceTest {
 
     using var innerCts = new CancellationTokenSource();
     innerCts.Cancel();
-    var cacheService = new DelegatingCacheService((_, factory, _) => factory(innerCts.Token));
+    var cacheService = new FakeCacheService((_, factory, _) => factory(innerCts.Token));
 
     var httpClient = new HttpClient(handler);
     var client = SoundCloudStreamingClient.CreateForTesting(httpClient, albumArtCacheService: cacheService);

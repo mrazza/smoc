@@ -23,4 +23,10 @@ public sealed class TrackedSeekableStream : MemoryStream {
     }
     base.Dispose(disposing);
   }
+
+  /// <inheritdoc/>
+  public override ValueTask DisposeAsync() {
+    IsDisposed = true;
+    return base.DisposeAsync();
+  }
 }
