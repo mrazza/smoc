@@ -72,13 +72,13 @@ internal sealed class BufferedDecoderDataProvider : ISoundDataProvider, IDisposa
   /// <param name="decoder">The initialized audio decoder.</param>
   /// <param name="stream">The backing audio stream.</param>
   /// <param name="format">The decoded audio format.</param>
-  /// <param name="length">The resolved total sample count across all channels.</param>
+  /// <param name="expectedDuration">Optional track duration from metadata, used when container metadata is missing or overflows.</param>
   /// <param name="chunkSizeSamples">The decode buffer size in interleaved samples.</param>
   public BufferedDecoderDataProvider(
     ISoundDecoder decoder,
     Stream stream,
     AudioFormat format,
-    int length,
+    TimeSpan expectedDuration = default,
     int chunkSizeSamples = DefaultChunkSizeSamples) {
     ArgumentNullException.ThrowIfNull(decoder);
     ArgumentNullException.ThrowIfNull(stream);
@@ -91,7 +91,8 @@ internal sealed class BufferedDecoderDataProvider : ISoundDataProvider, IDisposa
     int alignedChunkSize = Math.Max(channels, (chunkSizeSamples / channels) * channels);
     _buffer = new float[alignedChunkSize];
 
-    Length = Math.Max(0, length);
+    bool isEbml = IsEbmlStream(stream);
+    Length = ResolveSampleLength(decoder.Length, format, expectedDuration, isEbml);
     CanSeek = stream.CanSeek;
     SampleFormat = format.Format;
     SampleRate = format.SampleRate;
@@ -110,12 +111,7 @@ internal sealed class BufferedDecoderDataProvider : ISoundDataProvider, IDisposa
     FillBufferLocked();
   }
 
-  /// <summary>
-  /// Checks whether a seekable stream starts with an EBML/Matroska/WebM header and restores its position.
-  /// </summary>
-  /// <param name="stream">The audio stream to inspect.</param>
-  /// <returns><c>true</c> if the stream starts with the 4-byte EBML signature; otherwise <c>false</c>.</returns>
-  internal static bool IsEbmlStream(Stream stream) {
+  private static bool IsEbmlStream(Stream stream) {
     ArgumentNullException.ThrowIfNull(stream);
     if (!stream.CanSeek) {
       return false;
@@ -139,15 +135,7 @@ internal sealed class BufferedDecoderDataProvider : ISoundDataProvider, IDisposa
     }
   }
 
-  /// <summary>
-  /// Resolves a reliable total interleaved sample count from the native decoder length and track metadata.
-  /// </summary>
-  /// <param name="decoderLength">The length reported by <see cref="ISoundDecoder.Length"/>.</param>
-  /// <param name="format">The audio format (sample rate and channel count).</param>
-  /// <param name="expectedDuration">The track duration reported by the streaming service metadata.</param>
-  /// <param name="isEbmlContainer">Whether the stream is an EBML/Matroska/WebM container, whose FFmpeg length estimate overflows.</param>
-  /// <returns>The resolved sample count, or <c>0</c> if unknown.</returns>
-  internal static int ResolveSampleLength(
+  private static int ResolveSampleLength(
     int decoderLength,
     AudioFormat format,
     TimeSpan expectedDuration,
