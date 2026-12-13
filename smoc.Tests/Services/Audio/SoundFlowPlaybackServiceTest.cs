@@ -1,6 +1,7 @@
+using smoc.Tests.Fakes;
+using smoc.Tests.TestInfra;
 using Smoc.Services.Audio.SoundFlow;
 using SoundFlow.Enums;
-using SoundFlow.Interfaces;
 using SoundFlow.Structs;
 
 namespace Smoc.Tests.Services.Audio;
@@ -10,58 +11,6 @@ namespace Smoc.Tests.Services.Audio;
 /// <see cref="BufferedDecoderDataProvider"/> in <see cref="SoundFlowPlaybackService"/>.
 /// </summary>
 public class SoundFlowPlaybackServiceTest {
-  private sealed class FakeSoundDecoder : ISoundDecoder {
-    private readonly float[] _samples;
-    private int _position;
-
-    public bool IsDisposed { get; private set; }
-    public int Length => _samples.Length;
-    public SampleFormat SampleFormat => SampleFormat.F32;
-    public int Channels { get; }
-    public int SampleRate { get; }
-    public int SeekCallCount { get; private set; }
-    public int LastSeekOffset { get; private set; }
-    public bool SeekReturnValue { get; set; } = true;
-
-    public event EventHandler<EventArgs>? EndOfStreamReached;
-
-    public FakeSoundDecoder(float[] samples, int channels = 2, int sampleRate = 48000) {
-      _samples = samples;
-      Channels = channels;
-      SampleRate = sampleRate;
-    }
-
-    public int Decode(Span<float> buffer) {
-      if (IsDisposed || _position >= _samples.Length) {
-        return 0;
-      }
-
-      int toCopy = Math.Min(buffer.Length, _samples.Length - _position);
-      _samples.AsSpan(_position, toCopy).CopyTo(buffer);
-      _position += toCopy;
-      if (_position >= _samples.Length) {
-        EndOfStreamReached?.Invoke(this, EventArgs.Empty);
-      }
-      return toCopy;
-    }
-
-    public bool Seek(int sampleOffset) {
-      SeekCallCount++;
-      LastSeekOffset = sampleOffset;
-      _position = Math.Clamp(sampleOffset, 0, _samples.Length);
-      return SeekReturnValue;
-    }
-
-    public void Dispose() {
-      IsDisposed = true;
-    }
-  }
-
-  private sealed class NonSeekableMemoryStream : MemoryStream {
-    public NonSeekableMemoryStream(byte[] buffer) : base(buffer) { }
-    public override bool CanSeek => false;
-  }
-
   private static AudioFormat CreateStereo48KFormat() => new() {
     Format = SampleFormat.F32,
     Channels = 2,
@@ -134,7 +83,7 @@ public class SoundFlowPlaybackServiceTest {
     using var tooShort = new MemoryStream([0x1A, 0x45, 0xDF]);
     Assert.False(BufferedDecoderDataProvider.IsEbmlStream(tooShort));
 
-    using var nonSeekable = new NonSeekableMemoryStream([0x1A, 0x45, 0xDF, 0xA3]);
+    using var nonSeekable = new NonSeekableStream([0x1A, 0x45, 0xDF, 0xA3]);
     Assert.False(BufferedDecoderDataProvider.IsEbmlStream(nonSeekable));
   }
 
