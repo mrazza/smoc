@@ -56,7 +56,7 @@ public sealed class NowPlayingBar : View {
   private readonly IMainWindow _mainWindow;
   private readonly IPlaybackQueueService _playbackQueueService;
   private readonly CommandService _commandService;
-  private string? _currentAlbumId;
+  private Album? _currentAlbum;
   private readonly SixelImageView _albumArtView;
   private readonly Label _songLabel;
   private readonly Label _artistLabel;
@@ -79,7 +79,7 @@ public sealed class NowPlayingBar : View {
     _playbackQueueService = playbackQueueService;
     _commandService = commandService;
     _streamingClient = streamingClient;
-    _currentAlbumId = null;
+    _currentAlbum = null;
     Width = Dim.Fill();
     Height = Dim.Absolute(3);
     Padding!.Thickness = new Thickness(0, 0, 1, 0);
@@ -234,16 +234,16 @@ public sealed class NowPlayingBar : View {
     // Only bother downloading the album art if it has changed.
     if (!song.Album.Covers.Any()) {
       CancelAlbumArtLoad();
-      _currentAlbumId = null;
+      _currentAlbum = null;
       _albumArtView.ClearImage();
       _albumArtView.BorderStyle = LineStyle.Dashed;
-    } else if (!string.Equals(_currentAlbumId, song.Album.Id, StringComparison.Ordinal)) {
+    } else if (_currentAlbum != song.Album) {
       _ = LoadAlbumArtAsync(song);
     }
   }
 
   private async Task LoadAlbumArtAsync(Song song) {
-    _currentAlbumId = song.Album.Id;
+    _currentAlbum = song.Album;
     var cts = new CancellationTokenSource();
     var oldCts = Interlocked.Exchange(ref _albumArtCancellationTokenSource, cts);
     oldCts?.Cancel();
@@ -265,7 +265,7 @@ public sealed class NowPlayingBar : View {
       Logging.Debug($"Album art load cancelled: {song.Title}");
     } catch (Exception ex) {
       if (ReferenceEquals(_albumArtCancellationTokenSource, cts)) {
-        _currentAlbumId = null;
+        _currentAlbum = null;
       }
       Logging.Error($"Failed to load album art for {song.Title}: {ex.Message}");
     } finally {
@@ -281,13 +281,13 @@ public sealed class NowPlayingBar : View {
     if (oldCts is not null) {
       oldCts.Cancel();
       oldCts.Dispose();
-      _currentAlbumId = null;
+      _currentAlbum = null;
     }
   }
 
   private void Reset() {
     CancelAlbumArtLoad();
-    _currentAlbumId = null;
+    _currentAlbum = null;
     _songLabel.Text = Messages.NO_SONG;
     _artistLabel.Text = Messages.NO_ARTIST;
     _positionLabel.Text = "--:--";

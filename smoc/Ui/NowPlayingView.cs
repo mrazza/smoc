@@ -36,7 +36,7 @@ public sealed class NowPlayingView : View {
   private readonly Label _positionLabel;
   private readonly ProgressBar _progressBar;
   private readonly Label _durationLabel;
-  private string? _currentAlbumId;
+  private Album? _currentAlbum;
   private Song? _currentSong;
   private CancellationTokenSource? _albumArtCancellationTokenSource;
   private bool _showVisualization = false;
@@ -174,7 +174,7 @@ public sealed class NowPlayingView : View {
     // Only bother downloading the album art if it has changed.
     if (!song.Album.Covers.Any()) {
       CancelAlbumArtLoad();
-      _currentAlbumId = null;
+      _currentAlbum = null;
       _albumArtView.ClearImage();
       _albumArtView.BorderStyle = LineStyle.Dashed;
       return;
@@ -185,13 +185,13 @@ public sealed class NowPlayingView : View {
       return;
     }
 
-    if (!string.Equals(_currentAlbumId, song.Album.Id, StringComparison.Ordinal)) {
+    if (_currentAlbum != song.Album) {
       _ = LoadAlbumArtAsync(song);
     }
   }
 
   private async Task LoadAlbumArtAsync(Song song) {
-    _currentAlbumId = song.Album.Id;
+    _currentAlbum = song.Album;
     var cts = new CancellationTokenSource();
     var oldCts = Interlocked.Exchange(ref _albumArtCancellationTokenSource, cts);
     oldCts?.Cancel();
@@ -213,7 +213,7 @@ public sealed class NowPlayingView : View {
       Logging.Debug($"Album art load cancelled: {song.Title}");
     } catch (Exception ex) {
       if (ReferenceEquals(_albumArtCancellationTokenSource, cts)) {
-        _currentAlbumId = null;
+        _currentAlbum = null;
       }
       Logging.Error($"Failed to load album art for {song.Title}: {ex.Message}");
     } finally {
@@ -229,7 +229,7 @@ public sealed class NowPlayingView : View {
     if (oldCts is not null) {
       oldCts.Cancel();
       oldCts.Dispose();
-      _currentAlbumId = null;
+      _currentAlbum = null;
     }
   }
 
@@ -243,8 +243,7 @@ public sealed class NowPlayingView : View {
 
     if (_currentSong is not null) {
       UpdatePosition(_playbackQueueService.CurrentTime);
-      if (_currentSong.Album.Covers.Any() &&
-          !string.Equals(_currentAlbumId, _currentSong.Album.Id, StringComparison.Ordinal)) {
+      if (_currentSong.Album.Covers.Any() && _currentAlbum != _currentSong.Album) {
         _ = LoadAlbumArtAsync(_currentSong);
       }
     } else if (_playbackQueueService.Duration > TimeSpan.Zero) {
@@ -270,7 +269,7 @@ public sealed class NowPlayingView : View {
   private void Reset() {
     CancelAlbumArtLoad();
     _currentSong = null;
-    _currentAlbumId = null;
+    _currentAlbum = null;
     _showVisualization = false;
     _albumArtView.Visible = true;
     _histogramView.Visible = false;
