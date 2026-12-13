@@ -8,13 +8,14 @@ namespace smoc.Tests.Fakes;
 /// </summary>
 public sealed class FakeSoundDecoder : ISoundDecoder {
   private readonly float[] _samples;
+  private readonly int? _reportedLength;
   private int _position;
 
   /// <inheritdoc/>
   public bool IsDisposed { get; private set; }
 
   /// <inheritdoc/>
-  public int Length => _samples.Length;
+  public int Length => _reportedLength ?? _samples.Length;
 
   /// <inheritdoc/>
   public SampleFormat SampleFormat => SampleFormat.F32;
@@ -49,10 +50,12 @@ public sealed class FakeSoundDecoder : ISoundDecoder {
   /// <param name="samples">The interleaved PCM samples returned by <see cref="Decode"/>.</param>
   /// <param name="channels">The number of audio channels.</param>
   /// <param name="sampleRate">The sample rate in Hz.</param>
-  public FakeSoundDecoder(float[] samples, int channels = 2, int sampleRate = 48000) {
+  /// <param name="reportedLength">Optional override for <see cref="Length"/> to simulate container metadata edge cases.</param>
+  public FakeSoundDecoder(float[] samples, int channels = 2, int sampleRate = 48000, int? reportedLength = null) {
     _samples = samples;
     Channels = channels;
     SampleRate = sampleRate;
+    _reportedLength = reportedLength;
   }
 
   /// <inheritdoc/>

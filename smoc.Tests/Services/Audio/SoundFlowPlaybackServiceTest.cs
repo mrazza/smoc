@@ -66,73 +66,67 @@ public class SoundFlowPlaybackServiceTest {
   }
 
   /// <summary>
-  /// Verifies that <see cref="BufferedDecoderDataProvider.IsEbmlStream"/> detects EBML/WebM headers
-  /// and preserves the stream's position.
+  /// Verifies that <see cref="BufferedDecoderDataProvider"/> ignores overflowing or inflated
+  /// decoder lengths on EBML/WebM streams, falls back to the expected duration,
+  /// and restores the stream's position after inspecting the header.
   /// </summary>
   [Fact]
-  public void IsEbmlStream_DetectsMagicHeaderAndRestoresPosition() {
-    using var ebml = new MemoryStream([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x02]);
-    ebml.Position = 3;
-    Assert.True(BufferedDecoderDataProvider.IsEbmlStream(ebml));
-    Assert.Equal(3, ebml.Position);
-
-    using var nonEbml = new MemoryStream([0x00, 0x00, 0x00, 0x20, 0x66, 0x74]);
-    Assert.False(BufferedDecoderDataProvider.IsEbmlStream(nonEbml));
-    Assert.Equal(0, nonEbml.Position);
-
-    using var tooShort = new MemoryStream([0x1A, 0x45, 0xDF]);
-    Assert.False(BufferedDecoderDataProvider.IsEbmlStream(tooShort));
-
-    using var nonSeekable = new NonSeekableStream([0x1A, 0x45, 0xDF, 0xA3]);
-    Assert.False(BufferedDecoderDataProvider.IsEbmlStream(nonSeekable));
-  }
-
-  /// <summary>
-  /// Verifies that <see cref="BufferedDecoderDataProvider.ResolveSampleLength"/> ignores overflowing
-  /// or inflated FFmpeg decoder lengths on EBML/WebM streams and uses song metadata duration instead.
-  /// </summary>
-  [Fact]
-  public void ResolveSampleLength_EbmlWebmOverflowOrInflatedLength_UsesExpectedDuration() {
+  public void BufferedDecoderDataProvider_EbmlWebmOverflowOrInflatedLength_UsesExpectedDurationAndRestoresPosition() {
     var format = CreateStereo48KFormat();
 
     // 3-minute WebM/Opus stream where FFmpegDecoder overflows Int32 negative (-1,089,767,926).
-    int resolvedNegative = BufferedDecoderDataProvider.ResolveSampleLength(
-      -1089767926, format, TimeSpan.FromSeconds(180), isEbmlContainer: true);
-    Assert.Equal(17_280_000, resolvedNegative);
+    using var ebmlNegative = new MemoryStream([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x02]);
+    ebmlNegative.Position = 3;
+    var decoderNegative = new FakeSoundDecoder([], reportedLength: -1089767926);
+    using var providerNegative = new BufferedDecoderDataProvider(
+      decoderNegative, ebmlNegative, format, expectedDuration: TimeSpan.FromSeconds(180));
+    Assert.Equal(3, ebmlNegative.Position);
+    Assert.Equal(17_280_000, providerNegative.Length);
+    Assert.Equal(TimeSpan.FromSeconds(180), providerNegative.FormatInfo?.Duration);
 
     // 10-second WebM/Opus stream where FFmpegDecoder returns ~434x inflated positive value.
-    int resolvedInflated = BufferedDecoderDataProvider.ResolveSampleLength(
-      416_833_334, format, TimeSpan.FromSeconds(10), isEbmlContainer: true);
-    Assert.Equal(960_000, resolvedInflated);
+    using var ebmlInflated = new MemoryStream([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x02]);
+    var decoderInflated = new FakeSoundDecoder([], reportedLength: 416_833_334);
+    using var providerInflated = new BufferedDecoderDataProvider(
+      decoderInflated, ebmlInflated, format, expectedDuration: TimeSpan.FromSeconds(10));
+    Assert.Equal(960_000, providerInflated.Length);
+    Assert.Equal(TimeSpan.FromSeconds(10), providerInflated.FormatInfo?.Duration);
   }
 
   /// <summary>
-  /// Verifies that <see cref="BufferedDecoderDataProvider.ResolveSampleLength"/> prefers an accurate
-  /// decoder length for non-EBML formats, and falls back to expected duration when wildly off.
+  /// Verifies that <see cref="BufferedDecoderDataProvider"/> prefers accurate decoder lengths
+  /// for non-EBML (and short/non-seekable) streams, and falls back to expected duration when wildly off.
   /// </summary>
   [Fact]
-  public void ResolveSampleLength_NonEbml_PrefersAccurateDecoderOrFallsBackToMetadata() {
+  public void BufferedDecoderDataProvider_NonEbml_PrefersAccurateDecoderOrFallsBackToMetadata() {
     var format = CreateStereo48KFormat();
 
     // Exact or near-match decoder length is preserved.
-    int resolvedAccurate = BufferedDecoderDataProvider.ResolveSampleLength(
-      17_282_048, format, TimeSpan.FromSeconds(180), isEbmlContainer: false);
-    Assert.Equal(17_282_048, resolvedAccurate);
+    using var nonEbml = new MemoryStream([0x00, 0x00, 0x00, 0x20, 0x66, 0x74]);
+    nonEbml.Position = 2;
+    using var providerAccurate = new BufferedDecoderDataProvider(
+      new FakeSoundDecoder([], reportedLength: 17_282_048), nonEbml, format, expectedDuration: TimeSpan.FromSeconds(180));
+    Assert.Equal(2, nonEbml.Position);
+    Assert.Equal(17_282_048, providerAccurate.Length);
 
-    // Decoder length valid when expected duration is unavailable.
-    int resolvedNoMetadata = BufferedDecoderDataProvider.ResolveSampleLength(
-      480_000, format, TimeSpan.Zero, isEbmlContainer: false);
-    Assert.Equal(480_000, resolvedNoMetadata);
+    // Decoder length used directly when expected duration is unavailable.
+    using var tooShort = new MemoryStream([0x1A, 0x45, 0xDF]);
+    using var providerNoMetadata = new BufferedDecoderDataProvider(
+      new FakeSoundDecoder([], reportedLength: 480_000), tooShort, format);
+    Assert.Equal(480_000, providerNoMetadata.Length);
 
     // Mismatched decoder length far outside tolerance falls back to expected duration.
-    int resolvedMismatched = BufferedDecoderDataProvider.ResolveSampleLength(
-      100, format, TimeSpan.FromSeconds(180), isEbmlContainer: false);
-    Assert.Equal(17_280_000, resolvedMismatched);
+    using var nonSeekable = new NonSeekableStream([0x1A, 0x45, 0xDF, 0xA3]);
+    using var providerMismatched = new BufferedDecoderDataProvider(
+      new FakeSoundDecoder([], reportedLength: 100), nonSeekable, format, expectedDuration: TimeSpan.FromSeconds(180));
+    Assert.False(providerMismatched.CanSeek);
+    Assert.Equal(17_280_000, providerMismatched.Length);
 
     // Unknown both yields 0.
-    int resolvedUnknown = BufferedDecoderDataProvider.ResolveSampleLength(
-      0, format, TimeSpan.Zero, isEbmlContainer: false);
-    Assert.Equal(0, resolvedUnknown);
+    using var emptyStream = new MemoryStream([0x00]);
+    using var providerUnknown = new BufferedDecoderDataProvider(
+      new FakeSoundDecoder([], reportedLength: 0), emptyStream, format);
+    Assert.Equal(0, providerUnknown.Length);
   }
 
   /// <summary>
@@ -145,7 +139,7 @@ public class SoundFlowPlaybackServiceTest {
     var decoder = new FakeSoundDecoder(samples);
     using var stream = new MemoryStream([1, 2, 3]);
     using var provider = new BufferedDecoderDataProvider(
-      decoder, stream, CreateStereo48KFormat(), length: samples.Length, chunkSizeSamples: 4);
+      decoder, stream, CreateStereo48KFormat(), chunkSizeSamples: 4);
 
     Assert.Equal(samples.Length, provider.Length);
     Assert.True(provider.CanSeek);
@@ -187,7 +181,7 @@ public class SoundFlowPlaybackServiceTest {
     var decoder = new FakeSoundDecoder(samples);
     using var stream = new MemoryStream([1, 2, 3]);
     using var provider = new BufferedDecoderDataProvider(
-      decoder, stream, CreateStereo48KFormat(), length: samples.Length, chunkSizeSamples: 4);
+      decoder, stream, CreateStereo48KFormat(), chunkSizeSamples: 4);
 
     int? notifiedPosition = null;
     provider.PositionChanged += (_, e) => notifiedPosition = e.NewPosition;
@@ -214,7 +208,7 @@ public class SoundFlowPlaybackServiceTest {
     var decoder = new FakeSoundDecoder(samples);
     var stream = new MemoryStream([1, 2, 3]);
     var provider = new BufferedDecoderDataProvider(
-      decoder, stream, CreateStereo48KFormat(), length: samples.Length, chunkSizeSamples: 4);
+      decoder, stream, CreateStereo48KFormat(), chunkSizeSamples: 4);
 
     int eventCalls = 0;
     provider.PositionChanged += (_, _) => eventCalls++;

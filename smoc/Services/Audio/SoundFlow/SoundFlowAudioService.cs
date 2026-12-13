@@ -179,7 +179,6 @@ public sealed class SoundFlowAudioService : IAudioService {
       initialDevice = _playbackDevice;
     }
 
-    bool isEbml = BufferedDecoderDataProvider.IsEbmlStream(stream);
     var decoder = _audioEngine.CreateDecoder(stream, codec, AudioFormat.DvdHq);
     BufferedDecoderDataProvider? dataProvider = null;
     SoundFlowPlaybackService service;
@@ -198,9 +197,7 @@ public sealed class SoundFlowAudioService : IAudioService {
         trackGain = AudioMath.CalculateNormalizationGain(loudnessDb.Value, attenuateOnly);
       }
 
-      int sampleLength = BufferedDecoderDataProvider.ResolveSampleLength(
-        decoder.Length, format, song.Duration, isEbml);
-      dataProvider = new BufferedDecoderDataProvider(decoder, stream, format, sampleLength);
+      dataProvider = new BufferedDecoderDataProvider(decoder, stream, format, song.Duration);
 
       service = new SoundFlowPlaybackService(
         _audioEngine,
