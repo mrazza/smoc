@@ -1,4 +1,6 @@
 using Moq;
+using smoc.Tests.Fakes;
+using smoc.Tests.TestInfra;
 using Smoc.Configuration;
 using Smoc.Services;
 using Smoc.Streaming;
@@ -8,8 +10,6 @@ using Smoc.Ui.Models;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
-using smoc.Tests.Fakes;
-using smoc.Tests.TestInfra;
 using Xunit.Sdk;
 
 namespace smoc.Tests.Ui;

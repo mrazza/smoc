@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Smoc.Configuration;
 using Terminal.Gui.Configuration;
-using Xunit;
 
 namespace smoc.Tests.Configuration;
 

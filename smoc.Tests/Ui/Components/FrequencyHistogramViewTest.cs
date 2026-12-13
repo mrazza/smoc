@@ -6,8 +6,8 @@ using smoc.Tests.TestInfra;
 using Smoc.Configuration;
 using Smoc.Services;
 using Smoc.Ui.Components;
-using Terminal.Gui.Views;
 using Terminal.Gui.Time;
+using Terminal.Gui.Views;
 
 /// <summary>
 /// Unit tests for <see cref="FrequencyHistogramView"/> verifying rendering, mapping, and state changes.
@@ -127,7 +127,7 @@ public class FrequencyHistogramViewTest {
   }
 
   /// <summary>
-  /// Verifies that when <see cref="SmocConfiguration.Defaults.VisualizerFps"/> changes dynamically,
+  /// Verifies that when <see cref="SmocConfiguration.VisualizerFps"/> changes dynamically,
   /// the timer is recreated with the correct new interval.
   /// </summary>
   [Fact]

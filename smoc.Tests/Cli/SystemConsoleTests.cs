@@ -1,5 +1,4 @@
 using Smoc.Cli;
-using Xunit;
 
 namespace smoc.Tests.Cli;
 

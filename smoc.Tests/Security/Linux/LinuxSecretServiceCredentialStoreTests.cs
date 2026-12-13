@@ -1,8 +1,6 @@
 using Moq;
-using Smoc.Security;
 using Smoc.Security.Linux;
 using Tmds.DBus;
-using Xunit;
 
 namespace smoc.Tests.Security.Linux;
 

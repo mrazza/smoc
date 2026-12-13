@@ -1,8 +1,7 @@
 using System.CommandLine;
+using smoc.Tests.TestInfra;
 using Smoc.Cli.Auth;
 using Smoc.Security;
-using smoc.Tests.TestInfra;
-using Xunit;
 
 namespace smoc.Tests.Cli;
 

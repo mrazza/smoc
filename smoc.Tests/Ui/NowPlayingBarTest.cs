@@ -1,6 +1,4 @@
-using System.Net;
 using Moq;
-using Moq.Protected;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using smoc.Tests.Fakes;

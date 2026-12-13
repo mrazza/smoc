@@ -1,12 +1,12 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Terminal.Gui.App;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Smoc.Services;
 using Smoc.Services.Caching;
 using Smoc.Streaming.SoundCloud.Models;
 using Smoc.Streaming.SoundCloud.Util;
+using Terminal.Gui.App;
 
 namespace Smoc.Streaming.SoundCloud;
 

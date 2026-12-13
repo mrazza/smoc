@@ -1,14 +1,12 @@
 using System.Net;
 using Moq;
 using Moq.Protected;
-using Smoc.Configuration;
-using Smoc.Security;
-using Smoc.Streaming.Subsonic;
-using Smoc.Streaming;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Smoc.Services;
 using Smoc.Services.Caching;
+using Smoc.Streaming;
+using Smoc.Streaming.Subsonic;
 
 namespace smoc.Tests.Streaming.Subsonic;
 

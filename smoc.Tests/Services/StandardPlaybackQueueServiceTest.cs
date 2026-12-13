@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http;
 using Moq;
 using smoc.Tests.Fakes;
 using smoc.Tests.TestInfra;

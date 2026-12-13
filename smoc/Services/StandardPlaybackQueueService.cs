@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http;
 using Smoc.Services.Audio;
 using Smoc.Services.Util;
 using Smoc.Streaming;

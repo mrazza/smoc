@@ -1,7 +1,6 @@
 using System.Text.Json;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
-using Smoc.Configuration;
 using Smoc.Services;
 using Smoc.Services.Caching;
 using Smoc.Streaming.Subsonic.Util;
