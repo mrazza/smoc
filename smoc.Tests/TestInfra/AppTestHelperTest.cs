@@ -30,7 +30,7 @@ public class AppTestHelperTest {
     using var blocker = new ManualResetEventSlim(false);
     using var enteredUiAction = new ManualResetEventSlim(false);
 
-    var context = With.A<Runnable>(80, 20, TestDriver.ANSI.ToString(), timeout: TimeSpan.FromMilliseconds(150));
+    var context = With.A<Runnable>(80, 20, TestDriver.ANSI.ToString(), timeout: TimeSpan.FromMilliseconds(500));
     try {
       Assert.Throws<TimeoutException>(() => context.WaitIteration(_ => {
         enteredUiAction.Set();
@@ -64,5 +64,20 @@ public class AppTestHelperTest {
 
     await Task.WhenAll(RunOneContextAsync(), RunOneContextAsync())
         .WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+  }
+
+  /// <summary>
+  /// Verifies that a startup timeout before Terminal.Gui finishes initializing throws
+  /// <see cref="TimeoutException"/> rather than failing teardown with an uninitialized invocation error.
+  /// </summary>
+  [Fact]
+  public void Constructor_WhenStartupTimesOut_ThrowsTimeoutExceptionAndDisposesCleanly() {
+    Assert.Throws<TimeoutException>(() => new AppTestHelper(
+        () => new Runnable(),
+        80,
+        20,
+        TestDriver.ANSI.ToString(),
+        timeout: TimeSpan.FromSeconds(5),
+        startupTimeout: TimeSpan.Zero));
   }
 }
