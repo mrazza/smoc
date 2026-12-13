@@ -25,10 +25,10 @@ public record AlbumWithSongs(
 
     return other is not null &&
       EqualityContract == other.EqualityContract &&
-      EqualityComparer<string>.Default.Equals(Id, other.Id) &&
-      EqualityComparer<string>.Default.Equals(Name, other.Name) &&
-      EqualityComparer<string>.Default.Equals(ArtistName, other.ArtistName) &&
-      EqualityComparer<string>.Default.Equals(ArtistId, other.ArtistId) &&
+      Id == other.Id &&
+      Name == other.Name &&
+      ArtistName == other.ArtistName &&
+      ArtistId == other.ArtistId &&
       SequenceEquality.Equals(Songs, other.Songs);
   }
 

@@ -22,7 +22,7 @@ public record SoundCloudPlaylist(
     return other is not null &&
       EqualityContract == other.EqualityContract &&
       Id == other.Id &&
-      EqualityComparer<string>.Default.Equals(Title, other.Title) &&
+      Title == other.Title &&
       SequenceEquality.Equals(Tracks, other.Tracks);
   }
 
