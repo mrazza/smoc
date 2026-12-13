@@ -3,6 +3,8 @@ using Moq;
 using Moq.Protected;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
+using smoc.Tests.Fakes;
+using smoc.Tests.TestInfra;
 using Smoc.Services;
 using Smoc.Services.Caching;
 using Smoc.Streaming;
@@ -11,29 +13,6 @@ using Smoc.Streaming.Subsonic;
 namespace smoc.Tests.Streaming.Subsonic;
 
 public class SubsonicStreamingClientServiceTest {
-  private sealed class TrackingMemoryStream(byte[] buffer) : MemoryStream(buffer) {
-    public bool IsDisposed { get; private set; }
-
-    protected override void Dispose(bool disposing) {
-      IsDisposed = true;
-      base.Dispose(disposing);
-    }
-
-    public override ValueTask DisposeAsync() {
-      IsDisposed = true;
-      return base.DisposeAsync();
-    }
-  }
-
-  private sealed class DelegatingCacheService(
-      Func<string, Func<CancellationToken, Task<Stream>>, CancellationToken, Task<Stream>> onGetOrAdd) : ICacheService {
-    public Task Evict(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-    public Task<Stream> GetOrAddAsync(string key, Func<CancellationToken, Task<Stream>> factory, CancellationToken cancellationToken = default) {
-      return onGetOrAdd(key, factory, cancellationToken);
-    }
-  }
-
   private static SubsonicStreamingClient CreateClientWithMockResponse(string jsonResponse, HttpStatusCode statusCode = HttpStatusCode.OK, bool useToken = true) {
     var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
     handlerMock
@@ -393,7 +372,7 @@ public class SubsonicStreamingClientServiceTest {
   [Fact]
   public async Task GetSongStreamAsync_DisposesStreamWhenSongStreamDisposed() {
     var contentBytes = new byte[] { 1, 2, 3, 4, 5 };
-    var trackingStream = new TrackingMemoryStream(contentBytes);
+    var trackingStream = new TrackedSeekableStream(contentBytes);
 
     var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
     handlerMock
@@ -699,7 +678,7 @@ public class SubsonicStreamingClientServiceTest {
     using var image = new Image<Rgba32>(10, 10);
     using var pngStream = new MemoryStream();
     await image.SaveAsPngAsync(pngStream, TestContext.Current.CancellationToken);
-    var trackingStream = new TrackingMemoryStream(pngStream.ToArray());
+    var trackingStream = new TrackedSeekableStream(pngStream.ToArray());
 
     var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
     handlerMock
@@ -746,7 +725,7 @@ public class SubsonicStreamingClientServiceTest {
 
     using var innerCts = new CancellationTokenSource();
     innerCts.Cancel();
-    var cacheService = new DelegatingCacheService((_, factory, _) => factory(innerCts.Token));
+    var cacheService = new FakeCacheService((_, factory, _) => factory(innerCts.Token));
 
     var httpClient = new HttpClient(handlerMock.Object);
     var client = SubsonicStreamingClient.CreateForTesting("localhost", "user", "pass", true, albumArtCacheService: cacheService);

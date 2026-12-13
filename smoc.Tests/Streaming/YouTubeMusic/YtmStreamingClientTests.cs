@@ -2,39 +2,14 @@ using System.Net;
 using System.Reflection;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
-using Smoc.Services;
+using smoc.Tests.Fakes;
+using smoc.Tests.TestInfra;
 using Smoc.Streaming;
 using Smoc.Streaming.YouTubeMusic;
 
 namespace smoc.Tests.Streaming.YouTubeMusic;
 
 public class YtmStreamingClientTests {
-  private sealed class MockHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => handler(request, cancellationToken);
-  }
-
-  private sealed class TrackingMemoryStream(byte[] buffer) : MemoryStream(buffer) {
-    public bool IsDisposed { get; private set; }
-
-    protected override void Dispose(bool disposing) {
-      IsDisposed = true;
-      base.Dispose(disposing);
-    }
-
-    public override ValueTask DisposeAsync() {
-      IsDisposed = true;
-      return base.DisposeAsync();
-    }
-  }
-
-  private sealed class DelegatingCacheService(
-      Func<string, Func<CancellationToken, Task<Stream>>, CancellationToken, Task<Stream>> onGetOrAdd) : ICacheService {
-    public Task Evict(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-    public Task<Stream> GetOrAddAsync(string key, Func<CancellationToken, Task<Stream>> factory, CancellationToken cancellationToken = default) {
-      return onGetOrAdd(key, factory, cancellationToken);
-    }
-  }
   [Fact]
   public void ParseCookies_ValidCookieString_ParsesExpectedCookies() {
     string cookieHeader = "SID=abc123; HSID=def456; SSID=ghi789;";
@@ -83,9 +58,9 @@ public class YtmStreamingClientTests {
     using var image = new Image<Rgba32>(16, 16);
     using var pngStream = new MemoryStream();
     await image.SaveAsPngAsync(pngStream, TestContext.Current.CancellationToken);
-    var trackingStream = new TrackingMemoryStream(pngStream.ToArray());
+    var trackingStream = new TrackedSeekableStream(pngStream.ToArray());
 
-    var handler = new MockHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+    var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
       Content = new StreamContent(trackingStream)
     }));
     var httpClient = new HttpClient(handler);
@@ -109,13 +84,13 @@ public class YtmStreamingClientTests {
   /// </summary>
   [Fact]
   public async Task GetAlbumArtAsync_PassesCacheFactoryCancellationToken() {
-    var handler = new MockHandler((_, ct) => {
+    var handler = new FakeHttpMessageHandler((_, ct) => {
       ct.ThrowIfCancellationRequested();
       throw new InvalidOperationException("Expected cache factory cancellation token to be cancelled.");
     });
     using var innerCts = new CancellationTokenSource();
     innerCts.Cancel();
-    var cacheService = new DelegatingCacheService((_, factory, _) => factory(innerCts.Token));
+    var cacheService = new FakeCacheService((_, factory, _) => factory(innerCts.Token));
 
     var httpClient = new HttpClient(handler);
     var client = YtmStreamingClient.Create(albumArtCacheService: cacheService);
